@@ -6,13 +6,17 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
-import android.net.wifi.SoftApConfiguration;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiManager;
 import android.net.wifi.WifiNetworkSpecifier;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import java.lang.reflect.Method;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
 
 public class AutoHotspotManager {
 
@@ -52,27 +56,29 @@ public class AutoHotspotManager {
                     String ssid = "DropHS_Direct";
                     String pass = "";
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        SoftApConfiguration softAp = res.getSoftApConfiguration();
+                    try {
+                        Method getSoftAp = res.getClass().getMethod("getSoftApConfiguration");
+                        Object softAp = getSoftAp.invoke(res);
                         if (softAp != null) {
-                            if (softAp.getSsid() != null) ssid = softAp.getSsid();
-                            if (softAp.getPassphrase() != null) pass = softAp.getPassphrase();
+                            Object s = softAp.getClass().getMethod("getSsid").invoke(softAp);
+                            Object p = softAp.getClass().getMethod("getPassphrase").invoke(softAp);
+                            if (s != null) ssid = s.toString();
+                            if (p != null) pass = p.toString();
                         }
-                    } else {
-                        WifiConfiguration cfg = res.getWifiConfiguration();
-                        if (cfg != null) {
-                            if (cfg.SSID != null) ssid = cfg.SSID;
-                            if (cfg.preSharedKey != null) pass = cfg.preSharedKey;
-                        }
+                    } catch (Exception ignored) {
+                        try {
+                            WifiConfiguration cfg = res.getWifiConfiguration();
+                            if (cfg != null) {
+                                if (cfg.SSID != null) ssid = cfg.SSID;
+                                if (cfg.preSharedKey != null) pass = cfg.preSharedKey;
+                            }
+                        } catch (Exception ignored2) {}
                     }
 
                     final String finalSsid = ssid;
                     final String finalPass = pass;
                     new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                        String ip = NetworkHelper.getLocalIpAddress();
-                        if (ip == null || "0.0.0.0".equals(ip) || ip.isEmpty()) {
-                            ip = "192.168.43.1";
-                        }
+                        String ip = detectHotspotIp();
                         callback.onHotspotStarted(finalSsid, finalPass, ip);
                     }, 900);
                 }
@@ -90,6 +96,23 @@ public class AutoHotspotManager {
         } catch (Exception e) {
             callback.onHotspotFailed(e.getMessage() != null ? e.getMessage() : "Error");
         }
+    }
+
+    public static String detectHotspotIp() {
+        try {
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                    if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
+                        String ip = addr.getHostAddress();
+                        if (ip != null && (ip.startsWith("192.168.") || ip.startsWith("172.") || ip.startsWith("10."))) {
+                            return ip;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "192.168.43.1";
     }
 
     public static void stopLocalHotspot() {

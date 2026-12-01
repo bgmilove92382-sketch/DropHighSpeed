@@ -36,7 +36,7 @@ public class ReceiveActivity extends AppCompatActivity {
         ivQrCode = findViewById(R.id.ivQrCode);
         progressReceive = findViewById(R.id.progressReceive);
 
-        String fallbackIp = NetworkHelper.getLocalIpAddress();
+        String fallbackIp = AutoHotspotManager.detectHotspotIp();
         String band = NetworkHelper.getWifiBandInfo(this);
         tvDeviceInfo.setText("Creating Direct Wi-Fi Hotspot...");
         generateQr("DROPHS://" + fallbackIp + ":8888");
@@ -53,7 +53,7 @@ public class ReceiveActivity extends AppCompatActivity {
 
             @Override
             public void onHotspotFailed(String reason) {
-                String ip = NetworkHelper.getLocalIpAddress();
+                String ip = AutoHotspotManager.detectHotspotIp();
                 tvDeviceInfo.setText("LAN Mode (" + band + ")\nIP: " + ip + " (" + reason + ")");
                 generateQr("DROPHS://" + ip + ":8888");
             }
