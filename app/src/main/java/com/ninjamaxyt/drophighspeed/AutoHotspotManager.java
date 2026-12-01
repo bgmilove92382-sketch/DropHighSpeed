@@ -1,19 +1,18 @@
 package com.ninjamaxyt.drophighspeed;
 
-import android.Manifest;
+import android.annotation.SuppressLint;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.wifi.SoftApConfiguration;
 import android.net.wifi.WifiConfiguration;
 import android.net.wifi.WifiManager;
 import android.net.wifi.WifiNetworkSpecifier;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import androidx.core.content.ContextCompat;
 
 public class AutoHotspotManager {
 
@@ -30,14 +29,12 @@ public class AutoHotspotManager {
     private static WifiManager.LocalOnlyHotspotReservation reservation;
     private static ConnectivityManager.NetworkCallback activeNetworkCallback;
 
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
     public static void startLocalHotspot(Context ctx, HotspotCallback callback) {
         stopLocalHotspot();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            callback.onHotspotFailed("Auto-Hotspot requires Android 8+");
-            return;
-        }
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            callback.onHotspotFailed("Location permission required for Auto-Hotspot");
+            callback.onHotspotFailed("Requires Android 8+");
             return;
         }
 
@@ -52,21 +49,30 @@ public class AutoHotspotManager {
                 @Override
                 public void onStarted(WifiManager.LocalOnlyHotspotReservation res) {
                     reservation = res;
-                    String ssid = "";
+                    String ssid = "DropHS_Direct";
                     String pass = "";
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && res.getSoftApConfiguration() != null) {
-                        ssid = res.getSoftApConfiguration().getSsid();
-                        pass = res.getSoftApConfiguration().getPassphrase();
-                    } else if (res.getWifiConfiguration() != null) {
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        SoftApConfiguration softAp = res.getSoftApConfiguration();
+                        if (softAp != null) {
+                            if (softAp.getSsid() != null) ssid = softAp.getSsid();
+                            if (softAp.getPassphrase() != null) pass = softAp.getPassphrase();
+                        }
+                    } else {
                         WifiConfiguration cfg = res.getWifiConfiguration();
-                        ssid = cfg.SSID;
-                        pass = cfg.preSharedKey;
+                        if (cfg != null) {
+                            if (cfg.SSID != null) ssid = cfg.SSID;
+                            if (cfg.preSharedKey != null) pass = cfg.preSharedKey;
+                        }
                     }
-                    String finalSsid = ssid != null ? ssid : "DropHS_Direct";
-                    String finalPass = pass != null ? pass : "";
+
+                    final String finalSsid = ssid;
+                    final String finalPass = pass;
                     new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                        String ip = NetworkHelper.getLocalIpAddress(ctx);
-                        if ("0.0.0.0".equals(ip)) ip = "192.168.43.1";
+                        String ip = NetworkHelper.getLocalIpAddress();
+                        if (ip == null || "0.0.0.0".equals(ip) || ip.isEmpty()) {
+                            ip = "192.168.43.1";
+                        }
                         callback.onHotspotStarted(finalSsid, finalPass, ip);
                     }, 900);
                 }
@@ -78,11 +84,11 @@ public class AutoHotspotManager {
 
                 @Override
                 public void onFailed(int reason) {
-                    callback.onHotspotFailed("System Hotspot busy (Code " + reason + ")");
+                    callback.onHotspotFailed("Hotspot busy (Code " + reason + ")");
                 }
             }, new Handler(Looper.getMainLooper()));
         } catch (Exception e) {
-            callback.onHotspotFailed(e.getMessage());
+            callback.onHotspotFailed(e.getMessage() != null ? e.getMessage() : "Error");
         }
     }
 
@@ -123,7 +129,7 @@ public class AutoHotspotManager {
 
                 @Override
                 public void onUnavailable() {
-                    callback.onFailed("Direct Wi-Fi connection rejected or timed out");
+                    callback.onFailed("Direct Wi-Fi rejected or timed out");
                 }
             };
             cm.requestNetwork(request, activeNetworkCallback);
