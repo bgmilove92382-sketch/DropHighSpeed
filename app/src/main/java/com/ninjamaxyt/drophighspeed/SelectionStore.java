@@ -19,10 +19,18 @@ public class SelectionStore {
         }
     }
 
+    public static int getFileCount() {
+        int c = 0;
+        for (MediaItem item : selectedMap.values()) {
+            if (item.uri != null) c++;
+        }
+        return c;
+    }
+
     public static List<Uri> getSelectedUris() {
         List<Uri> list = new ArrayList<>();
         for (MediaItem item : selectedMap.values()) {
-            list.add(item.uri);
+            if (item.uri != null) list.add(item.uri);
         }
         return list;
     }

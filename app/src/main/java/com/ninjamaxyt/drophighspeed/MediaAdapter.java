@@ -1,31 +1,43 @@
 package com.ninjamaxyt.drophighspeed;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.net.Uri;
 import android.os.Build;
 import android.util.Size;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.MimeTypeMap;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
+import androidx.core.content.FileProvider;
 import androidx.recyclerview.widget.RecyclerView;
+import java.io.File;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MediaAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
+    public interface ItemActionListener {
+        void onSelectionChanged();
+        void onFolderOrActionClicked(MediaItem item);
+        void onPlayMusic(MediaItem item);
+    }
+
     private final List<MediaItem> items;
-    private final Runnable onSelectionChanged;
+    private final ItemActionListener listener;
     private static final ExecutorService thumbPool = Executors.newFixedThreadPool(4);
 
-    public MediaAdapter(List<MediaItem> items, Runnable onSelectionChanged) {
+    public MediaAdapter(List<MediaItem> items, ItemActionListener listener) {
         this.items = items;
-        this.onSelectionChanged = onSelectionChanged;
+        this.listener = listener;
     }
 
     @Override
@@ -43,6 +55,8 @@ public class MediaAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             return new GridMediaVH(inf.inflate(R.layout.item_grid_media, parent, false));
         } else if (viewType == MediaItem.TYPE_STORAGE_HEADER) {
             return new StorageVH(inf.inflate(R.layout.item_storage_card, parent, false));
+        } else if (viewType == MediaItem.TYPE_FOLDER) {
+            return new FolderVH(inf.inflate(R.layout.item_folder, parent, false));
         } else {
             return new ListVH(inf.inflate(R.layout.item_media, parent, false));
         }
@@ -94,7 +108,18 @@ public class MediaAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 } catch (Exception ignored) {}
             });
 
-            h.itemView.setOnClickListener(v -> toggleItem(item, position));
+            h.tvCheck.setOnClickListener(v -> toggleItem(item, position));
+            h.itemView.setOnClickListener(v -> {
+                Intent i = new Intent(ctx, ViewerActivity.class);
+                i.putExtra("URI", item.uri.toString());
+                i.putExtra("TITLE", item.title);
+                i.putExtra("IS_VIDEO", item.viewType == MediaItem.TYPE_VIDEO);
+                ctx.startActivity(i);
+            });
+            h.itemView.setOnLongClickListener(v -> {
+                toggleItem(item, position);
+                return true;
+            });
 
         } else if (holder instanceof StorageVH) {
             StorageVH h = (StorageVH) holder;
@@ -102,6 +127,29 @@ public class MediaAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             h.tvTitle.setText(item.title);
             h.tvSub.setText(item.id);
             h.progress.setProgress(item.progressPercent);
+            h.itemView.setOnClickListener(v -> listener.onFolderOrActionClicked(item));
+
+        } else if (holder instanceof FolderVH) {
+            FolderVH h = (FolderVH) holder;
+            h.tvIcon.setText(item.subText != null ? item.subText : "📁");
+            h.tvName.setText(item.title);
+            h.tvSub.setText(item.id);
+
+            if ("OPEN_DIR".equals(item.actionType) && item.folderFile != null) {
+                h.tvCheck.setVisibility(View.VISIBLE);
+                h.tvCheck.setBackgroundResource(item.isSelected ? R.drawable.bg_circle_checked : R.drawable.bg_circle_unchecked);
+                h.tvCheck.setText(item.isSelected ? "✓" : "");
+                h.root.setBackgroundResource(item.isSelected ? R.drawable.bg_item_selected : R.drawable.bg_card);
+
+                h.tvCheck.setOnClickListener(v -> {
+                    toggleFolderRecursive(item, position);
+                });
+            } else {
+                h.tvCheck.setVisibility(View.GONE);
+                h.root.setBackgroundResource(R.drawable.bg_card);
+            }
+
+            h.itemView.setOnClickListener(v -> listener.onFolderOrActionClicked(item));
 
         } else if (holder instanceof ListVH) {
             ListVH h = (ListVH) holder;
@@ -113,14 +161,111 @@ public class MediaAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             h.tvCheck.setText(item.isSelected ? "✓" : "");
             h.root.setBackgroundResource(item.isSelected ? R.drawable.bg_item_selected : R.drawable.bg_card);
 
-            h.itemView.setOnClickListener(v -> toggleItem(item, position));
+            Context ctx = h.itemView.getContext();
+            h.tvCheck.setOnClickListener(v -> toggleItem(item, position));
+            h.itemView.setOnClickListener(v -> {
+                if (item.viewType == MediaItem.TYPE_MUSIC) {
+                    listener.onPlayMusic(item);
+                } else {
+                    openPreview(ctx, item);
+                }
+            });
+            h.itemView.setOnLongClickListener(v -> {
+                toggleItem(item, position);
+                return true;
+            });
+        }
+    }
+
+    private void toggleFolderRecursive(MediaItem folderItem, int position) {
+        boolean selectNow = !SelectionStore.selectedMap.containsKey(folderItem.id);
+        if (selectNow) {
+            SelectionStore.selectedMap.put(folderItem.id, folderItem);
+            addAllFilesInDir(folderItem.folderFile);
+        } else {
+            SelectionStore.selectedMap.remove(folderItem.id);
+            removeAllFilesInDir(folderItem.folderFile);
+        }
+        notifyItemChanged(position);
+        listener.onSelectionChanged();
+    }
+
+    private void addAllFilesInDir(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                addAllFilesInDir(f);
+            } else if (f.isFile()) {
+                String key = "FILE_" + f.getAbsolutePath();
+                SelectionStore.selectedMap.put(key, new MediaItem(MediaItem.TYPE_FILE, key, f.getName(), dir.getName(), f.length(), Uri.fromFile(f), null));
+            }
+        }
+    }
+
+    private void removeAllFilesInDir(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                removeAllFilesInDir(f);
+            } else if (f.isFile()) {
+                SelectionStore.selectedMap.remove("FILE_" + f.getAbsolutePath());
+            }
+        }
+    }
+
+    private void openPreview(Context ctx, MediaItem item) {
+        if (item.uri == null) return;
+        String lower = item.title.toLowerCase();
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp")) {
+            Intent i = new Intent(ctx, ViewerActivity.class);
+            i.putExtra("URI", item.uri.toString());
+            i.putExtra("TITLE", item.title);
+            i.putExtra("IS_VIDEO", false);
+            ctx.startActivity(i);
+            return;
+        }
+        if (lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") || lower.endsWith(".3gp")) {
+            Intent i = new Intent(ctx, ViewerActivity.class);
+            i.putExtra("URI", item.uri.toString());
+            i.putExtra("TITLE", item.title);
+            i.putExtra("IS_VIDEO", true);
+            ctx.startActivity(i);
+            return;
+        }
+        if (lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".m4a") || lower.endsWith(".ogg")) {
+            listener.onPlayMusic(item);
+            return;
+        }
+
+        try {
+            Uri openUri = item.uri;
+            String mime = "*/*";
+            if ("file".equals(item.uri.getScheme()) && item.uri.getPath() != null) {
+                File f = new File(item.uri.getPath());
+                openUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".provider", f);
+                String ext = MimeTypeMap.getFileExtensionFromUrl(Uri.fromFile(f).toString());
+                if (ext != null && !ext.isEmpty()) {
+                    String detected = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase());
+                    if (detected != null) mime = detected;
+                }
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(openUri, mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            ctx.startActivity(Intent.createChooser(intent, "Open with"));
+        } catch (Exception e) {
+            Toast.makeText(ctx, "No app found to open this file", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void toggleItem(MediaItem item, int position) {
         SelectionStore.toggle(item);
         notifyItemChanged(position);
-        onSelectionChanged.run();
+        listener.onSelectionChanged();
     }
 
     @Override
@@ -162,6 +307,19 @@ public class MediaAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             tvTitle = v.findViewById(R.id.tvStorageTitle);
             tvSub = v.findViewById(R.id.tvStorageSub);
             progress = v.findViewById(R.id.progressStorage);
+        }
+    }
+
+    static class FolderVH extends RecyclerView.ViewHolder {
+        LinearLayout root;
+        TextView tvIcon, tvName, tvSub, tvCheck;
+        FolderVH(@NonNull View v) {
+            super(v);
+            root = v.findViewById(R.id.folderRoot);
+            tvIcon = v.findViewById(R.id.tvFolderIcon);
+            tvName = v.findViewById(R.id.tvFolderName);
+            tvSub = v.findViewById(R.id.tvFolderSub);
+            tvCheck = v.findViewById(R.id.tvFolderCheck);
         }
     }
 

@@ -61,21 +61,37 @@
             app:tabTextColor="#B3D4FF" />
     </LinearLayout>
 
-    <!-- Subheader count bar -->
+    <!-- Breadcrumb / Count Bar -->
     <LinearLayout
         android:id="@+id/subBar"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="40dp"
         android:layout_below="@id/topHeader"
         android:background="#0A101D"
         android:gravity="center_vertical"
-        android:paddingHorizontal="16dp">
+        android:paddingHorizontal="14dp">
+
+        <TextView
+            android:id="@+id/tvFolderBack"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_badge"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="3dp"
+            android:text="⬅ Back"
+            android:textColor="#00E5FF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tvCountInfo"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="0 items"
             android:textColor="#94A3B8"
             android:textSize="12sp"
@@ -100,7 +116,7 @@
         android:clipToPadding="false"
         android:paddingHorizontal="6dp"
         android:paddingTop="6dp"
-        android:paddingBottom="90dp" />
+        android:paddingBottom="135dp" />
 
     <TextView
         android:id="@+id/tvEmpty"
@@ -112,15 +128,71 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    <!-- In-App Floating Mini Music Player -->
+    <LinearLayout
+        android:id="@+id/miniPlayerBox"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_above="@+id/bottomPillBar"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_card"
+        android:elevation="8dp"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="14dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🎵"
+            android:textSize="18sp" />
+
+        <TextView
+            android:id="@+id/tvMiniTrack"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Playing..."
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnMiniPlayPause"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_badge"
+            android:gravity="center"
+            android:text="⏸"
+            android:textColor="#00E5FF"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/btnMiniClose"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="8dp"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#94A3B8"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Floating Pill SEND & RECEIVE Buttons -->
     <LinearLayout
+        android:id="@+id/bottomPillBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
         android:gravity="center"
         android:orientation="horizontal"
         android:paddingHorizontal="20dp"
-        android:paddingBottom="18dp">
+        android:paddingBottom="16dp">
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnSend"
