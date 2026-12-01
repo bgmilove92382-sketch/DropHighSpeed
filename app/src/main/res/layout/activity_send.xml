@@ -2,14 +2,14 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
+    android:background="#05080F"
     android:orientation="vertical"
     android:padding="20dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Send Files"
+        android:text="Select Receiver"
         android:textColor="#FFFFFF"
         android:textSize="24sp"
         android:textStyle="bold" />
@@ -19,31 +19,20 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="0 files selected"
+        android:text="0 files ready"
         android:textColor="#00E5FF"
         android:textSize="14sp" />
-
-    <Button
-        android:id="@+id/btnPickFiles"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/bg_card"
-        android:text="+ SELECT VIDEOS / PHOTOS / AUDIO"
-        android:textColor="#FFFFFF"
-        android:textStyle="bold" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
-        android:text="Auto-Detected Nearby Receivers"
+        android:text="Auto-Detected Nearby Devices"
         android:textColor="#94A3B8"
         android:textSize="13sp"
         android:textStyle="bold" />
 
     <LinearLayout
-        android:id="@+id/deviceRadarContainer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
@@ -55,29 +44,29 @@
             android:id="@+id/tvRadarStatus"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Scanning local Wi-Fi / Hotspot..."
+            android:text="Scanning Wi-Fi / Hotspot radar..."
             android:textColor="#00E5FF"
             android:textSize="14sp" />
 
-        <Button
+        <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnDetectedDevice"
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_btn_blue"
-            android:text="Tap to Send"
+            android:text="SEND TO DEVICE"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
 
-    <Button
+    <androidx.appcompat.widget.AppCompatButton
         android:id="@+id/btnScanQr"
         android:layout_width="match_parent"
         android:layout_height="56dp"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/bg_card"
-        android:text="SCAN QR CODE TO SEND"
+        android:layout_marginTop="18dp"
+        android:background="@drawable/bg_btn_cyan"
+        android:text="SCAN RECEIVER QR CODE"
         android:textColor="#00E5FF"
         android:textStyle="bold" />
 
@@ -85,7 +74,7 @@
         android:id="@+id/sendProgressBox"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
+        android:layout_marginTop="24dp"
         android:background="@drawable/bg_card"
         android:orientation="vertical"
         android:padding="16dp"
