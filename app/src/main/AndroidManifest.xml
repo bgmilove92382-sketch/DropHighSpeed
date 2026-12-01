@@ -42,6 +42,7 @@
         <activity android:name=".PrepActivity" android:screenOrientation="portrait" />
         <activity android:name=".SendActivity" android:screenOrientation="portrait" />
         <activity android:name=".ReceiveActivity" android:screenOrientation="portrait" />
+        <activity android:name=".ViewerActivity" android:screenOrientation="portrait" />
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"

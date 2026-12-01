@@ -2,6 +2,7 @@ package com.ninjamaxyt.drophighspeed;
 
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import java.io.File;
 import java.util.Locale;
 
 public class MediaItem {
@@ -11,6 +12,7 @@ public class MediaItem {
     public static final int TYPE_MUSIC = 3;
     public static final int TYPE_FILE = 4;
     public static final int TYPE_STORAGE_HEADER = 5;
+    public static final int TYPE_FOLDER = 6;
 
     public int viewType;
     public String id;
@@ -19,6 +21,8 @@ public class MediaItem {
     public long size;
     public int progressPercent;
     public Uri uri;
+    public File folderFile;
+    public String actionType;
     public Drawable appIcon;
     public boolean isSelected = false;
 
