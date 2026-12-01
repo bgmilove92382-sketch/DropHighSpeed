@@ -17,33 +17,51 @@ public class ReceiveActivity extends AppCompatActivity {
     private final boolean[] beaconRunning = {true};
     private ServerSocket serverSocket;
 
-    private TextView tvReceiveBand, tvReceiveIp, tvReceiveStatus, tvReceiveSpeed;
+    private TextView tvDeviceInfo, tvReceiveStatus, tvReceiveSpeed, tvSavedPath;
     private ImageView ivQrCode;
     private ProgressBar progressReceive;
+
+    private String activeSsid = "";
+    private String activePass = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_receive);
 
-        tvReceiveBand = findViewById(R.id.tvReceiveBand);
-        tvReceiveIp = findViewById(R.id.tvReceiveIp);
-        ivQrCode = findViewById(R.id.ivQrCode);
+        tvDeviceInfo = findViewById(R.id.tvDeviceInfo);
         tvReceiveStatus = findViewById(R.id.tvReceiveStatus);
-        progressReceive = findViewById(R.id.progressReceive);
         tvReceiveSpeed = findViewById(R.id.tvReceiveSpeed);
+        tvSavedPath = findViewById(R.id.tvSavedPath);
+        ivQrCode = findViewById(R.id.ivQrCode);
+        progressReceive = findViewById(R.id.progressReceive);
 
-        String ip = NetworkHelper.getLocalIpAddress();
+        String fallbackIp = NetworkHelper.getLocalIpAddress(this);
         String band = NetworkHelper.getWifiBandInfo(this);
+        tvDeviceInfo.setText("Creating Direct Wi-Fi Hotspot...");
+        generateQr("DROPHS://" + fallbackIp + ":8888");
 
-        tvReceiveBand.setText(band);
-        tvReceiveIp.setText("IP: " + ip + " • Visible on Radar");
+        // Auto-create dedicated Direct Hotspot so sender doesn't need same router
+        AutoHotspotManager.startLocalHotspot(this, new AutoHotspotManager.HotspotCallback() {
+            @Override
+            public void onHotspotStarted(String ssid, String password, String ipAddress) {
+                activeSsid = ssid;
+                activePass = password;
+                tvDeviceInfo.setText("Direct Wi-Fi Ready: " + ssid + "\nPass: " + password + " • IP: " + ipAddress);
+                generateQr("DROPHS://" + ipAddress + ":8888|" + ssid + "|" + password);
+            }
 
-        generateQr("DROPHS://" + ip + ":" + TransferEngine.TCP_PORT);
+            @Override
+            public void onHotspotFailed(String reason) {
+                String ip = NetworkHelper.getLocalIpAddress(ReceiveActivity.this);
+                tvDeviceInfo.setText("LAN Mode (" + band + ")\nIP: " + ip + " (" + reason + ")");
+                generateQr("DROPHS://" + ip + ":8888");
+            }
+        });
 
         TransferEngine.startUdpBeacon(this, beaconRunning);
 
-        serverSocket = TransferEngine.startReceiverServer(new TransferEngine.TransferCallback() {
+        serverSocket = TransferEngine.startReceiverServer(this, new TransferEngine.TransferCallback() {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                 runOnUiThread(() -> {
@@ -58,14 +76,14 @@ public class ReceiveActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressReceive.setProgress(100);
                     tvReceiveStatus.setText("✅ Received " + totalFiles + " file(s)!");
-                    tvReceiveSpeed.setText("Saved in: Download/DropHighSpeed");
-                    Toast.makeText(ReceiveActivity.this, "All files saved!", Toast.LENGTH_LONG).show();
+                    tvSavedPath.setText("Saved in: " + savePath);
+                    Toast.makeText(ReceiveActivity.this, "All files received!", Toast.LENGTH_LONG).show();
                 });
             }
 
             @Override
             public void onError(String message) {
-                runOnUiThread(() -> tvReceiveStatus.setText("❌ " + message));
+                runOnUiThread(() -> tvReceiveStatus.setText("⚠️ " + message));
             }
         });
     }
@@ -73,7 +91,7 @@ public class ReceiveActivity extends AppCompatActivity {
     private void generateQr(String content) {
         try {
             BarcodeEncoder encoder = new BarcodeEncoder();
-            Bitmap bitmap = encoder.encodeBitmap(content, BarcodeFormat.QR_CODE, 500, 500);
+            Bitmap bitmap = encoder.encodeBitmap(content, BarcodeFormat.QR_CODE, 520, 520);
             ivQrCode.setImageBitmap(bitmap);
         } catch (Exception ignored) {}
     }
@@ -82,6 +100,7 @@ public class ReceiveActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         beaconRunning[0] = false;
+        AutoHotspotManager.stopLocalHotspot();
         try {
             if (serverSocket != null && !serverSocket.isClosed()) serverSocket.close();
         } catch (Exception ignored) {}

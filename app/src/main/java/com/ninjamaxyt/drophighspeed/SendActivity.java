@@ -30,8 +30,34 @@ public class SendActivity extends AppCompatActivity {
                 if (result.getContents() != null) {
                     String scanned = result.getContents().trim();
                     if (scanned.startsWith("DROPHS://")) {
-                        String ip = scanned.replace("DROPHS://", "").split(":")[0];
-                        startTransfer(ip);
+                        String payload = scanned.replace("DROPHS://", "");
+                        String[] parts = payload.split("\\|");
+                        String ip = parts[0].split(":")[0];
+
+                        if (parts.length >= 3 && !parts[1].isEmpty()) {
+                            String ssid = parts[1];
+                            String pass = parts[2];
+                            tvRadarStatus.setText("Auto-connecting to Direct Wi-Fi: " + ssid + "...");
+                            AutoHotspotManager.connectToDirectWifi(this, ssid, pass, new AutoHotspotManager.ConnectCallback() {
+                                @Override
+                                public void onConnected(android.net.Network network) {
+                                    runOnUiThread(() -> {
+                                        tvRadarStatus.setText("✅ Connected to " + ssid);
+                                        startTransfer(ip);
+                                    });
+                                }
+
+                                @Override
+                                public void onFailed(String reason) {
+                                    runOnUiThread(() -> {
+                                        tvRadarStatus.setText("⚠️ Direct connect fallback: " + reason);
+                                        startTransfer(ip);
+                                    });
+                                }
+                            });
+                        } else {
+                            startTransfer(ip);
+                        }
                     } else {
                         Toast.makeText(this, "Invalid Drop High Speed QR", Toast.LENGTH_SHORT).show();
                     }
@@ -61,7 +87,7 @@ public class SendActivity extends AppCompatActivity {
 
         btnScanQr.setOnClickListener(v -> {
             ScanOptions options = new ScanOptions();
-            options.setPrompt("Scan Receiver's QR Code");
+            options.setPrompt("Scan Receiver's QR Code (Auto-Connects Direct Wi-Fi)");
             options.setBeepEnabled(false);
             options.setOrientationLocked(true);
             qrLauncher.launch(options);
@@ -120,5 +146,6 @@ public class SendActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         radarRunning[0] = false;
+        AutoHotspotManager.disconnectDirectWifi(this);
     }
 }
