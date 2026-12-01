@@ -1,7 +1,5 @@
 package com.ninjamaxyt.drophighspeed;
 
-import android.content.ClipData;
-import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -11,17 +9,14 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 public class SendActivity extends AppCompatActivity {
 
-    private final List<Uri> selectedUris = new ArrayList<>();
     private final boolean[] radarRunning = {true};
     private String detectedIp = null;
 
@@ -29,23 +24,6 @@ public class SendActivity extends AppCompatActivity {
     private Button btnDetectedDevice;
     private LinearLayout sendProgressBox;
     private ProgressBar progressSend;
-
-    private final ActivityResultLauncher<Intent> filePickerLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    selectedUris.clear();
-                    Intent data = result.getData();
-                    if (data.getClipData() != null) {
-                        ClipData clip = data.getClipData();
-                        for (int i = 0; i < clip.getItemCount(); i++) {
-                            selectedUris.add(clip.getItemAt(i).getUri());
-                        }
-                    } else if (data.getData() != null) {
-                        selectedUris.add(data.getData());
-                    }
-                    tvSelectedCount.setText(selectedUris.size() + " file(s) ready to send");
-                }
-            });
 
     private final ActivityResultLauncher<ScanOptions> qrLauncher =
             registerForActivityResult(new ScanContract(), result -> {
@@ -72,26 +50,16 @@ public class SendActivity extends AppCompatActivity {
         tvSendFile = findViewById(R.id.tvSendFile);
         progressSend = findViewById(R.id.progressSend);
         tvSendSpeed = findViewById(R.id.tvSendSpeed);
-
-        Button btnPickFiles = findViewById(R.id.btnPickFiles);
         Button btnScanQr = findViewById(R.id.btnScanQr);
 
-        btnPickFiles.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-            intent.setType("*/*");
-            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            filePickerLauncher.launch(Intent.createChooser(intent, "Select Files"));
-        });
+        List<Uri> uris = SelectionStore.getSelectedUris();
+        tvSelectedCount.setText(uris.size() + " item(s) ready to send");
 
         btnDetectedDevice.setOnClickListener(v -> {
             if (detectedIp != null) startTransfer(detectedIp);
         });
 
         btnScanQr.setOnClickListener(v -> {
-            if (selectedUris.isEmpty()) {
-                Toast.makeText(this, "Select files first!", Toast.LENGTH_SHORT).show();
-                return;
-            }
             ScanOptions options = new ScanOptions();
             options.setPrompt("Scan Receiver's QR Code");
             options.setBeepEnabled(false);
@@ -102,22 +70,23 @@ public class SendActivity extends AppCompatActivity {
         TransferEngine.startUdpListener(radarRunning, (deviceName, ipAddress, bandInfo) ->
                 runOnUiThread(() -> {
                     detectedIp = ipAddress;
-                    tvRadarStatus.setText("Found: " + deviceName + " (" + bandInfo + ")");
-                    btnDetectedDevice.setText("SEND TO " + deviceName.toUpperCase());
+                    tvRadarStatus.setText("Found: " + deviceName + "\n" + bandInfo);
+                    btnDetectedDevice.setText("TAP TO SEND TO " + deviceName.toUpperCase());
                     btnDetectedDevice.setVisibility(View.VISIBLE);
                 })
         );
     }
 
     private void startTransfer(String targetIp) {
-        if (selectedUris.isEmpty()) {
-            Toast.makeText(this, "Please select files first!", Toast.LENGTH_SHORT).show();
+        List<Uri> uris = SelectionStore.getSelectedUris();
+        if (uris.isEmpty()) {
+            Toast.makeText(this, "No items selected!", Toast.LENGTH_SHORT).show();
             return;
         }
         sendProgressBox.setVisibility(View.VISIBLE);
         progressSend.setProgress(0);
 
-        TransferEngine.sendFiles(this, targetIp, selectedUris, new TransferEngine.TransferCallback() {
+        TransferEngine.sendFiles(this, targetIp, uris, new TransferEngine.TransferCallback() {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                 runOnUiThread(() -> {
@@ -132,6 +101,7 @@ public class SendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressSend.setProgress(100);
                     tvSendFile.setText("✅ Sent " + totalFiles + " file(s)!");
+                    SelectionStore.clear();
                     Toast.makeText(SendActivity.this, "Transfer Complete!", Toast.LENGTH_LONG).show();
                 });
             }
