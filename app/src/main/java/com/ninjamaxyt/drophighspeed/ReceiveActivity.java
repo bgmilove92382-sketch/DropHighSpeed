@@ -21,9 +21,6 @@ public class ReceiveActivity extends AppCompatActivity {
     private ImageView ivQrCode;
     private ProgressBar progressReceive;
 
-    private String activeSsid = "";
-    private String activePass = "";
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -36,17 +33,14 @@ public class ReceiveActivity extends AppCompatActivity {
         ivQrCode = findViewById(R.id.ivQrCode);
         progressReceive = findViewById(R.id.progressReceive);
 
-        String fallbackIp = AutoHotspotManager.detectHotspotIp();
-        String band = NetworkHelper.getWifiBandInfo(this);
+        final String fallbackIp = AutoHotspotManager.detectHotspotIp();
+        final String band = NetworkHelper.getWifiBandInfo(this);
         tvDeviceInfo.setText("Creating Direct Wi-Fi Hotspot...");
         generateQr("DROPHS://" + fallbackIp + ":8888");
 
-        // Auto-create dedicated Direct Hotspot so sender doesn't need same router
         AutoHotspotManager.startLocalHotspot(this, new AutoHotspotManager.HotspotCallback() {
             @Override
             public void onHotspotStarted(String ssid, String password, String ipAddress) {
-                activeSsid = ssid;
-                activePass = password;
                 tvDeviceInfo.setText("Direct Wi-Fi Ready: " + ssid + "\nPass: " + password + " • IP: " + ipAddress);
                 generateQr("DROPHS://" + ipAddress + ":8888|" + ssid + "|" + password);
             }
