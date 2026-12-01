@@ -17,7 +17,7 @@ public class ReceiveActivity extends AppCompatActivity {
     private final boolean[] beaconRunning = {true};
     private ServerSocket serverSocket;
 
-    private TextView tvDeviceInfo, tvReceiveStatus, tvReceiveSpeed, tvSavedPath;
+    private TextView tvReceiveBand, tvReceiveIp, tvReceiveStatus, tvReceiveSpeed;
     private ImageView ivQrCode;
     private ProgressBar progressReceive;
 
@@ -26,36 +26,39 @@ public class ReceiveActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_receive);
 
-        tvDeviceInfo = findViewById(R.id.tvDeviceInfo);
+        tvReceiveBand = findViewById(R.id.tvReceiveBand);
+        tvReceiveIp = findViewById(R.id.tvReceiveIp);
         tvReceiveStatus = findViewById(R.id.tvReceiveStatus);
         tvReceiveSpeed = findViewById(R.id.tvReceiveSpeed);
-        tvSavedPath = findViewById(R.id.tvSavedPath);
         ivQrCode = findViewById(R.id.ivQrCode);
         progressReceive = findViewById(R.id.progressReceive);
 
         final String fallbackIp = AutoHotspotManager.detectHotspotIp();
         final String band = NetworkHelper.getWifiBandInfo(this);
-        tvDeviceInfo.setText("Creating Direct Wi-Fi Hotspot...");
+        tvReceiveBand.setText("Creating Direct Wi-Fi Hotspot...");
+        tvReceiveIp.setText("IP: " + fallbackIp);
         generateQr("DROPHS://" + fallbackIp + ":8888");
 
         AutoHotspotManager.startLocalHotspot(this, new AutoHotspotManager.HotspotCallback() {
             @Override
             public void onHotspotStarted(String ssid, String password, String ipAddress) {
-                tvDeviceInfo.setText("Direct Wi-Fi Ready: " + ssid + "\nPass: " + password + " • IP: " + ipAddress);
+                tvReceiveBand.setText("Direct Wi-Fi Ready: " + ssid);
+                tvReceiveIp.setText("Pass: " + password + " • IP: " + ipAddress);
                 generateQr("DROPHS://" + ipAddress + ":8888|" + ssid + "|" + password);
             }
 
             @Override
             public void onHotspotFailed(String reason) {
                 String ip = AutoHotspotManager.detectHotspotIp();
-                tvDeviceInfo.setText("LAN Mode (" + band + ")\nIP: " + ip + " (" + reason + ")");
+                tvReceiveBand.setText("LAN Mode (" + band + ")");
+                tvReceiveIp.setText("IP: " + ip + " (" + reason + ")");
                 generateQr("DROPHS://" + ip + ":8888");
             }
         });
 
         TransferEngine.startUdpBeacon(this, beaconRunning);
 
-        serverSocket = TransferEngine.startReceiverServer(this, new TransferEngine.TransferCallback() {
+        serverSocket = TransferEngine.startReceiverServer(new TransferEngine.TransferCallback() {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                 runOnUiThread(() -> {
@@ -70,7 +73,7 @@ public class ReceiveActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressReceive.setProgress(100);
                     tvReceiveStatus.setText("✅ Received " + totalFiles + " file(s)!");
-                    tvSavedPath.setText("Saved in: " + savePath);
+                    tvReceiveSpeed.setText("Saved in: " + savePath);
                     Toast.makeText(ReceiveActivity.this, "All files received!", Toast.LENGTH_LONG).show();
                 });
             }
