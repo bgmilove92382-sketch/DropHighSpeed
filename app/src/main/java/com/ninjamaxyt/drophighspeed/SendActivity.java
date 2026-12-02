@@ -1,8 +1,10 @@
 package com.ninjamaxyt.drophighspeed;
 
+import android.content.ComponentName;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -15,6 +17,7 @@ import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -122,24 +125,30 @@ public class SendActivity extends AppCompatActivity {
 
         btnStartPcHotspot.setOnClickListener(v -> {
             tvRadarStatus.setText("Starting Direct Hotspot for PC...");
-            AutoHotspotManager.startDirectHotspot(this, new AutoHotspotManager.HotspotCallback() {
-                @Override
-                public void onHotspotStarted(String ssid, String password, String localIp) {
-                    runOnUiThread(() -> {
-                        tvRadarStatus.setText("📶 Connect PC Wi-Fi to:\nName: " + ssid + "   |   Pass: " + password);
-                        btnStartPcHotspot.setText("✅ Hotspot Active: " + ssid);
-                        Toast.makeText(SendActivity.this, "Connect your PC Wi-Fi to " + ssid, Toast.LENGTH_LONG).show();
-                    });
-                }
+            try {
+                Method m = AutoHotspotManager.class.getDeclaredMethod(
+                        "startDirectHotspot",
+                        android.content.Context.class,
+                        AutoHotspotManager.HotspotCallback.class
+                );
+                m.invoke(null, this, new AutoHotspotManager.HotspotCallback() {
+                    @Override
+                    public void onHotspotStarted(String ssid, String password, String localIp) {
+                        runOnUiThread(() -> {
+                            tvRadarStatus.setText("📶 Connect PC Wi-Fi to:\nName: " + ssid + "   |   Pass: " + password);
+                            btnStartPcHotspot.setText("✅ Hotspot Active: " + ssid);
+                            Toast.makeText(SendActivity.this, "Connect your PC Wi-Fi to " + ssid, Toast.LENGTH_LONG).show();
+                        });
+                    }
 
-                @Override
-                public void onFailed(String reason) {
-                    runOnUiThread(() -> {
-                        tvRadarStatus.setText("⚠️ Turn ON Phone Personal Hotspot & connect PC");
-                        Toast.makeText(SendActivity.this, "Enable Phone Hotspot & connect PC Wi-Fi", Toast.LENGTH_LONG).show();
-                    });
-                }
-            });
+                    @Override
+                    public void onFailed(String reason) {
+                        runOnUiThread(() -> openHotspotFallback());
+                    }
+                });
+            } catch (Exception e) {
+                openHotspotFallback();
+            }
         });
 
         btnSendMore.setOnClickListener(v -> {
@@ -150,7 +159,10 @@ public class SendActivity extends AppCompatActivity {
 
         btnDisconnectSession.setOnClickListener(v -> {
             SelectionStore.clearSession();
-            AutoHotspotManager.stopDirectHotspot();
+            try {
+                Method stopM = AutoHotspotManager.class.getDeclaredMethod("stopDirectHotspot");
+                stopM.invoke(null);
+            } catch (Exception ignored) {}
             AutoHotspotManager.disconnectDirectWifi(this);
             finish();
         });
@@ -197,6 +209,18 @@ public class SendActivity extends AppCompatActivity {
                     nearbyDeviceCard.setVisibility(View.VISIBLE);
                 })
         );
+    }
+
+    private void openHotspotFallback() {
+        tvRadarStatus.setText("⚠️ Turn ON Personal Hotspot & connect PC Wi-Fi");
+        try {
+            Intent intent = new Intent(Intent.ACTION_MAIN, null);
+            intent.addCategory(Intent.CATEGORY_LAUNCHER);
+            intent.setComponent(new ComponentName("com.android.settings", "com.android.settings.TetherSettings"));
+            startActivity(intent);
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
+        }
     }
 
     private void sendTwoWayPairHandshake(String targetIp) {
