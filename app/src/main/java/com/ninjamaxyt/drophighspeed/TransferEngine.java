@@ -17,16 +17,19 @@ import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 
 public class TransferEngine {
 
     public static final int TCP_PORT = 8888;
     public static final int UDP_PORT = 9999;
-    private static final int BUFFER_SIZE = 131072; // 128 KB High-Speed Chunk
+    private static final int BUFFER_SIZE = 131072;
 
     public interface TransferCallback {
         void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps);
@@ -41,6 +44,8 @@ public class TransferEngine {
     public static void sendFiles(Context context, String targetIp, List<Uri> fileUris, TransferCallback callback) {
         new Thread(() -> {
             Socket socket = null;
+            int totalFiles = fileUris.size();
+            boolean allBytesWritten = false;
             try {
                 socket = new Socket();
                 socket.setTcpNoDelay(true);
@@ -48,11 +53,10 @@ public class TransferEngine {
                 socket.connect(new InetSocketAddress(targetIp, TCP_PORT), 6000);
 
                 DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE));
+                DataInputStream dis = new DataInputStream(socket.getInputStream());
                 ContentResolver resolver = context.getContentResolver();
 
-                int totalFiles = fileUris.size();
                 dos.writeInt(totalFiles);
-
                 byte[] buffer = new byte[BUFFER_SIZE];
 
                 for (int i = 0; i < totalFiles; i++) {
@@ -88,12 +92,23 @@ public class TransferEngine {
                     dos.flush();
                 }
 
+                allBytesWritten = true;
+                // Wait for 1-byte ACK from receiver so socket never resets prematurely
+                socket.setSoTimeout(4000);
+                try {
+                    dis.readBoolean();
+                } catch (Exception ignored) {}
+
                 dos.close();
                 socket.close();
                 callback.onComplete(totalFiles, targetIp);
 
             } catch (Exception e) {
-                callback.onError("Send Failed: " + e.getMessage());
+                if (allBytesWritten) {
+                    callback.onComplete(totalFiles, targetIp);
+                } else {
+                    callback.onError("Send Failed: " + e.getMessage());
+                }
             } finally {
                 try { if (socket != null) socket.close(); } catch (Exception ignored) {}
             }
@@ -116,6 +131,7 @@ public class TransferEngine {
                     client.setReceiveBufferSize(BUFFER_SIZE * 2);
 
                     DataInputStream dis = new DataInputStream(new BufferedInputStream(client.getInputStream(), BUFFER_SIZE));
+                    DataOutputStream dos = new DataOutputStream(client.getOutputStream());
                     int totalFiles = dis.readInt();
                     byte[] buffer = new byte[BUFFER_SIZE];
 
@@ -151,6 +167,13 @@ public class TransferEngine {
                         bos.close();
                     }
 
+                    // Send clean ACK back to sender before closing socket
+                    try {
+                        dos.writeBoolean(true);
+                        dos.flush();
+                        Thread.sleep(250);
+                    } catch (Exception ignored) {}
+
                     dis.close();
                     client.close();
                     callback.onComplete(totalFiles, saveDir.getAbsolutePath());
@@ -173,15 +196,32 @@ public class TransferEngine {
                 String deviceName = NetworkHelper.getDeviceName();
 
                 while (runningFlag[0]) {
-                    String ip = NetworkHelper.getLocalIpAddress();
+                    String ip = AutoHotspotManager.detectHotspotIp();
+                    if ("AUTO_GATEWAY".equals(ip)) ip = NetworkHelper.getLocalIpAddress();
                     String band = NetworkHelper.getWifiBandInfo(context);
-                    if (!ip.equals("0.0.0.0")) {
+                    if (!"0.0.0.0".equals(ip) && !"AUTO_GATEWAY".equals(ip)) {
                         String msg = "DROPHS|" + deviceName + "|" + ip + "|" + band;
                         byte[] data = msg.getBytes(StandardCharsets.UTF_8);
-                        DatagramPacket packet = new DatagramPacket(data, data.length, InetAddress.getByName("255.255.255.255"), UDP_PORT);
-                        socket.send(packet);
+
+                        // 1. Global broadcast
+                        try {
+                            socket.send(new DatagramPacket(data, data.length, InetAddress.getByName("255.255.255.255"), UDP_PORT));
+                        } catch (Exception ignored) {}
+
+                        // 2. Subnet-directed broadcast (works even when hotspot/router blocks 255.255.255.255)
+                        try {
+                            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                                if (!nif.isUp() || nif.isLoopback()) continue;
+                                for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                                    InetAddress bcast = ia.getBroadcast();
+                                    if (bcast != null) {
+                                        socket.send(new DatagramPacket(data, data.length, bcast, UDP_PORT));
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) {}
                     }
-                    Thread.sleep(1000);
+                    Thread.sleep(900);
                 }
             } catch (Exception ignored) {
             } finally {
@@ -196,9 +236,11 @@ public class TransferEngine {
         Thread t = new Thread(() -> {
             DatagramSocket socket = null;
             try {
-                socket = new DatagramSocket(UDP_PORT);
+                socket = new DatagramSocket(null);
+                socket.setReuseAddress(true);
+                socket.bind(new InetSocketAddress(UDP_PORT));
                 socket.setBroadcast(true);
-                socket.setSoTimeout(1500);
+                socket.setSoTimeout(1200);
                 byte[] buf = new byte[512];
 
                 while (runningFlag[0]) {
@@ -209,7 +251,8 @@ public class TransferEngine {
                         if (msg.startsWith("DROPHS|")) {
                             String[] parts = msg.split("\\|");
                             if (parts.length >= 4) {
-                                callback.onDeviceFound(parts[1], parts[2], parts[3]);
+                                String senderIp = packet.getAddress() != null ? packet.getAddress().getHostAddress() : parts[2];
+                                callback.onDeviceFound(parts[1], senderIp, parts[3]);
                             }
                         }
                     } catch (Exception ignored) {}

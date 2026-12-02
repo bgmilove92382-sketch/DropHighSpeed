@@ -19,10 +19,11 @@ public class SendActivity extends AppCompatActivity {
 
     private final boolean[] radarRunning = {true};
     private String detectedIp = null;
+    private String detectedDeviceName = "Receiver";
 
-    private TextView tvSendHeader, tvSelectedCount, tvRadarStatus, tvConnectedDevice, tvSendFile, tvSendSpeed;
-    private Button btnDetectedDevice;
-    private LinearLayout scanSectionBox, sendProgressBox;
+    private TextView tvSendHeader, tvSelectedCount, tvRadarStatus, tvDeviceAvatar, tvDetectedName, tvDetectedSub;
+    private TextView tvConnectedAvatar, tvConnectedDevice, tvSendFile, tvSendSpeed;
+    private LinearLayout scanSectionBox, nearbyDeviceCard, sendProgressBox;
     private ProgressBar progressSend;
 
     private final ActivityResultLauncher<ScanOptions> qrLauncher =
@@ -56,7 +57,7 @@ public class SendActivity extends AppCompatActivity {
                                 }
                             });
                         } else {
-                            onDeviceConnectedUI("LAN Receiver", qrIp);
+                            onDeviceConnectedUI(detectedDeviceName, qrIp);
                             startTransfer(qrIp);
                         }
                     } else {
@@ -73,9 +74,13 @@ public class SendActivity extends AppCompatActivity {
         tvSendHeader = findViewById(R.id.tvSendHeader);
         tvSelectedCount = findViewById(R.id.tvSelectedCount);
         tvRadarStatus = findViewById(R.id.tvRadarStatus);
-        btnDetectedDevice = findViewById(R.id.btnDetectedDevice);
+        nearbyDeviceCard = findViewById(R.id.nearbyDeviceCard);
+        tvDeviceAvatar = findViewById(R.id.tvDeviceAvatar);
+        tvDetectedName = findViewById(R.id.tvDetectedName);
+        tvDetectedSub = findViewById(R.id.tvDetectedSub);
         scanSectionBox = findViewById(R.id.scanSectionBox);
         sendProgressBox = findViewById(R.id.sendProgressBox);
+        tvConnectedAvatar = findViewById(R.id.tvConnectedAvatar);
         tvConnectedDevice = findViewById(R.id.tvConnectedDevice);
         tvSendFile = findViewById(R.id.tvSendFile);
         progressSend = findViewById(R.id.progressSend);
@@ -85,9 +90,9 @@ public class SendActivity extends AppCompatActivity {
         List<Uri> uris = SelectionStore.getSelectedUris();
         tvSelectedCount.setText(uris.size() + " item(s) ready to send");
 
-        btnDetectedDevice.setOnClickListener(v -> {
+        nearbyDeviceCard.setOnClickListener(v -> {
             if (detectedIp != null) {
-                onDeviceConnectedUI("Nearby Receiver", detectedIp);
+                onDeviceConnectedUI(detectedDeviceName, detectedIp);
                 startTransfer(detectedIp);
             }
         });
@@ -103,18 +108,32 @@ public class SendActivity extends AppCompatActivity {
         TransferEngine.startUdpListener(radarRunning, (deviceName, ipAddress, bandInfo) ->
                 runOnUiThread(() -> {
                     detectedIp = ipAddress;
-                    tvRadarStatus.setText("Found: " + deviceName + "\n" + bandInfo);
-                    btnDetectedDevice.setText("TAP TO SEND TO " + deviceName.toUpperCase());
-                    btnDetectedDevice.setVisibility(View.VISIBLE);
+                    detectedDeviceName = deviceName;
+                    tvRadarStatus.setText("1 Nearby Device Found");
+                    tvDeviceAvatar.setText(getInitials(deviceName));
+                    tvDetectedName.setText(deviceName);
+                    tvDetectedSub.setText(ipAddress + " • Tap to Send");
+                    nearbyDeviceCard.setVisibility(View.VISIBLE);
                 })
         );
+    }
+
+    private String getInitials(String name) {
+        if (name == null || name.trim().isEmpty()) return "DV";
+        String clean = name.trim().replaceAll("[^A-Za-z0-9 ]", "");
+        String[] words = clean.split("\\s+");
+        if (words.length >= 2 && !words[0].isEmpty() && !words[1].isEmpty()) {
+            return ("" + words[0].charAt(0) + words[1].charAt(0)).toUpperCase(Locale.US);
+        }
+        return clean.length() >= 2 ? clean.substring(0, 2).toUpperCase(Locale.US) : clean.toUpperCase(Locale.US);
     }
 
     private void onDeviceConnectedUI(String deviceLabel, String ip) {
         radarRunning[0] = false;
         scanSectionBox.setVisibility(View.GONE);
-        tvSendHeader.setText("Transferring Files");
+        tvSendHeader.setText("Connected");
         sendProgressBox.setVisibility(View.VISIBLE);
+        tvConnectedAvatar.setText(getInitials(deviceLabel));
         tvConnectedDevice.setText("🔗 Connected to " + deviceLabel + " (" + ip + ")");
     }
 
@@ -151,8 +170,6 @@ public class SendActivity extends AppCompatActivity {
             public void onError(String message) {
                 runOnUiThread(() -> {
                     tvSendFile.setText("❌ " + message);
-                    scanSectionBox.setVisibility(View.VISIBLE);
-                    tvSendHeader.setText("Select Receiver");
                     Toast.makeText(SendActivity.this, message, Toast.LENGTH_LONG).show();
                 });
             }
