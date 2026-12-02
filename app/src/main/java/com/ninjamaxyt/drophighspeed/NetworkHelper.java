@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import java.lang.reflect.Method;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
@@ -26,6 +27,46 @@ public class NetworkHelper {
         if (s == null || s.length() == 0) return "";
         char first = s.charAt(0);
         return Character.isUpperCase(first) ? s : Character.toUpperCase(first) + s.substring(1);
+    }
+
+    public static boolean isPersonalHotspotOn(Context context) {
+        try {
+            WifiManager wm = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                Method method = wm.getClass().getDeclaredMethod("isWifiApEnabled");
+                method.setAccessible(true);
+                Object res = method.invoke(wm);
+                if (res instanceof Boolean && (Boolean) res) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // Fallback check via network interfaces (ap0 / swlan0 / wlan1) when Wi-Fi is off
+        try {
+            if (!isWifiEnabled(context)) {
+                for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                    if (!nif.isUp() || nif.isLoopback()) continue;
+                    String name = nif.getName().toLowerCase();
+                    if (name.contains("ap") || name.contains("swlan") || name.contains("wlan1")) {
+                        for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                            if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public static boolean isWifiEnabled(Context context) {
+        try {
+            WifiManager wm = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            return wm != null && wm.isWifiEnabled();
+        } catch (Exception ignored) {}
+        return false;
     }
 
     public static boolean isConnectedToExternalWifi(Context context) {
@@ -71,6 +112,9 @@ public class NetworkHelper {
 
     public static String getWifiBandInfo(Context context) {
         try {
+            if (isPersonalHotspotOn(context)) {
+                return "⚠️ Personal Hotspot is ON";
+            }
             WifiManager wifiManager = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wifiManager != null && wifiManager.isWifiEnabled()) {
                 WifiInfo info = wifiManager.getConnectionInfo();
@@ -83,12 +127,9 @@ public class NetworkHelper {
                         return "📶 2.4 GHz Band (" + speed + " Mbps)";
                     }
                 }
-            }
-            String ip = getLocalIpAddress();
-            if (!ip.equals("0.0.0.0")) {
-                return "📡 Direct Hotspot Ready";
+                return "✅ Wi-Fi Ready for Direct Connect";
             }
         } catch (Exception ignored) {}
-        return "⚠️ Connect Wi-Fi or Hotspot";
+        return "⚠️ Turn ON Wi-Fi";
     }
 }

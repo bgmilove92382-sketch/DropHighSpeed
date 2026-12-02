@@ -18,17 +18,20 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Enable these for 5GHz Auto-Detect &amp; Fast Transfer"
+        android:text="Complete these quick checks for Direct High-Speed Transfer"
         android:textColor="#94A3B8"
         android:textSize="13sp" />
 
+    <!-- Dynamic Card 0: Turn Off Personal Hotspot (Shown automatically when Hotspot is ON) -->
     <LinearLayout
+        android:id="@+id/cardHotspotOff"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:background="@drawable/bg_card"
+        android:layout_marginTop="20dp"
+        android:background="@drawable/bg_item_selected"
         android:gravity="center_vertical"
-        android:padding="16dp">
+        android:padding="16dp"
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -39,32 +42,33 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="1. Wi-Fi or Hotspot"
+                android:text="Turn Off Personal Hotspot"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tvWifiStatus"
+                android:id="@+id/tvHotspotStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Not connected"
+                android:text="⚠️ Hotspot is blocking Direct Wi-Fi"
                 android:textColor="#00E5FF"
                 android:textSize="12sp" />
         </LinearLayout>
 
         <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/btnOpenWifi"
-            android:layout_width="90dp"
+            android:id="@+id/btnTurnOffHotspot"
+            android:layout_width="102dp"
             android:layout_height="40dp"
-            android:background="@drawable/bg_btn_cyan"
-            android:text="OPEN"
-            android:textColor="#00E5FF"
+            android:background="@drawable/bg_btn_blue"
+            android:text="TURN OFF"
+            android:textColor="#FFFFFF"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Card 1: Open WLAN (In-App Floating Wi-Fi Panel) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -82,7 +86,51 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="2. Radar Location Permission"
+                android:text="1. Open WLAN (Wi-Fi)"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvWifiStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Turn on Wi-Fi"
+                android:textColor="#00E5FF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnOpenWifi"
+            android:layout_width="96dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_btn_cyan"
+            android:text="OPEN"
+            android:textColor="#00E5FF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Card 2: Nearby & Radar Permission -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_card"
+        android:gravity="center_vertical"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="2. Nearby &amp; Radar Permission"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -92,14 +140,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Required for 5GHz &amp; Auto-Detect"
+                android:text="Required for Direct Hotspot &amp; Radar"
                 android:textColor="#94A3B8"
                 android:textSize="12sp" />
         </LinearLayout>
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnSetupLoc"
-            android:layout_width="90dp"
+            android:layout_width="96dp"
             android:layout_height="40dp"
             android:background="@drawable/bg_btn_cyan"
             android:text="SETUP"
@@ -108,6 +156,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Card 3: GPS Location -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -135,14 +184,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Required by Android Wi-Fi scan"
+                android:text="Required by Android Wi-Fi Direct"
                 android:textColor="#94A3B8"
                 android:textSize="12sp" />
         </LinearLayout>
 
         <androidx.appcompat.widget.AppCompatButton
             android:id="@+id/btnOpenGps"
-            android:layout_width="90dp"
+            android:layout_width="96dp"
             android:layout_height="40dp"
             android:background="@drawable/bg_btn_cyan"
             android:text="OPEN"
