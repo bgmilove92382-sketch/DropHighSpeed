@@ -3,6 +3,7 @@ package com.ninjamaxyt.drophighspeed;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.DhcpInfo;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
@@ -26,7 +27,7 @@ public class AutoHotspotManager {
     }
 
     public interface ConnectCallback {
-        void onConnected(Network network);
+        void onConnected(Network network, String hostIp);
         void onFailed(String reason);
     }
 
@@ -80,7 +81,7 @@ public class AutoHotspotManager {
                     new Handler(Looper.getMainLooper()).postDelayed(() -> {
                         String ip = detectHotspotIp();
                         callback.onHotspotStarted(finalSsid, finalPass, ip);
-                    }, 900);
+                    }, 1800);
                 }
 
                 @Override
@@ -100,19 +101,62 @@ public class AutoHotspotManager {
 
     public static String detectHotspotIp() {
         try {
+            // First look specifically for AP / Hotspot interfaces (ap0, swlan0, wlan1)
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                String name = nif.getName().toLowerCase();
+                if (name.contains("ap") || name.contains("swlan") || name.contains("wlan1") || name.contains("p2p")) {
+                    for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                        if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
+                            String ip = addr.getHostAddress();
+                            if (ip != null && ip.startsWith("192.168.")) return ip;
+                        }
+                    }
+                }
+            }
+            // Fallback to any 192.168.x.x local address (ignoring mobile carrier 192.0.0.x)
             for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!nif.isUp() || nif.isLoopback()) continue;
                 for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
                     if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
                         String ip = addr.getHostAddress();
-                        if (ip != null && (ip.startsWith("192.168.") || ip.startsWith("172.") || ip.startsWith("10."))) {
-                            return ip;
+                        if (ip != null && ip.startsWith("192.168.")) return ip;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "AUTO_GATEWAY";
+    }
+
+    @SuppressWarnings("deprecation")
+    public static String getConnectedGatewayIp(Context ctx, String fallbackIp) {
+        try {
+            WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                DhcpInfo dhcp = wm.getDhcpInfo();
+                if (dhcp != null && dhcp.gateway != 0) {
+                    int gw = dhcp.gateway;
+                    String gwIp = (gw & 0xFF) + "." + ((gw >> 8) & 0xFF) + "." + ((gw >> 16) & 0xFF) + "." + ((gw >> 24) & 0xFF);
+                    if (!gwIp.equals("0.0.0.0") && !gwIp.startsWith("192.0.0.")) {
+                        return gwIp;
+                    }
+                }
+            }
+            // Also check our own Wi-Fi IP and replace last octet with .1
+            for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!nif.isUp() || nif.isLoopback()) continue;
+                for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                    if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
+                        String ip = addr.getHostAddress();
+                        if (ip != null && ip.startsWith("192.168.")) {
+                            int lastDot = ip.lastIndexOf('.');
+                            if (lastDot > 0) return ip.substring(0, lastDot) + ".1";
                         }
                     }
                 }
             }
         } catch (Exception ignored) {}
-        return "192.168.43.1";
+        return (fallbackIp != null && fallbackIp.startsWith("192.168.")) ? fallbackIp : "192.168.43.1";
     }
 
     public static void stopLocalHotspot() {
@@ -124,7 +168,7 @@ public class AutoHotspotManager {
         } catch (Exception ignored) {}
     }
 
-    public static void connectToDirectWifi(Context ctx, String ssid, String password, ConnectCallback callback) {
+    public static void connectToDirectWifi(Context ctx, String ssid, String password, String qrIp, ConnectCallback callback) {
         disconnectDirectWifi(ctx);
         ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) {
@@ -147,7 +191,10 @@ public class AutoHotspotManager {
                 @Override
                 public void onAvailable(Network network) {
                     cm.bindProcessToNetwork(network);
-                    new Handler(Looper.getMainLooper()).postDelayed(() -> callback.onConnected(network), 600);
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        String realHostIp = getConnectedGatewayIp(ctx, qrIp);
+                        callback.onConnected(network, realHostIp);
+                    }, 1200);
                 }
 
                 @Override
@@ -157,7 +204,7 @@ public class AutoHotspotManager {
             };
             cm.requestNetwork(request, activeNetworkCallback);
         } else {
-            callback.onConnected(null);
+            callback.onConnected(null, qrIp);
         }
     }
 

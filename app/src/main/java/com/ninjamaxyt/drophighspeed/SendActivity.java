@@ -20,9 +20,9 @@ public class SendActivity extends AppCompatActivity {
     private final boolean[] radarRunning = {true};
     private String detectedIp = null;
 
-    private TextView tvSelectedCount, tvRadarStatus, tvSendFile, tvSendSpeed;
+    private TextView tvSendHeader, tvSelectedCount, tvRadarStatus, tvConnectedDevice, tvSendFile, tvSendSpeed;
     private Button btnDetectedDevice;
-    private LinearLayout sendProgressBox;
+    private LinearLayout scanSectionBox, sendProgressBox;
     private ProgressBar progressSend;
 
     private final ActivityResultLauncher<ScanOptions> qrLauncher =
@@ -32,31 +32,32 @@ public class SendActivity extends AppCompatActivity {
                     if (scanned.startsWith("DROPHS://")) {
                         String payload = scanned.replace("DROPHS://", "");
                         String[] parts = payload.split("\\|");
-                        String ip = parts[0].split(":")[0];
+                        String qrIp = parts[0].split(":")[0];
 
                         if (parts.length >= 3 && !parts[1].isEmpty()) {
                             String ssid = parts[1];
                             String pass = parts[2];
-                            tvRadarStatus.setText("Auto-connecting to Direct Wi-Fi: " + ssid + "...");
-                            AutoHotspotManager.connectToDirectWifi(this, ssid, pass, new AutoHotspotManager.ConnectCallback() {
+                            tvRadarStatus.setText("Connecting to Direct Wi-Fi: " + ssid + "...");
+                            AutoHotspotManager.connectToDirectWifi(this, ssid, pass, qrIp, new AutoHotspotManager.ConnectCallback() {
                                 @Override
-                                public void onConnected(android.net.Network network) {
+                                public void onConnected(android.net.Network network, String hostIp) {
                                     runOnUiThread(() -> {
-                                        tvRadarStatus.setText("✅ Connected to " + ssid);
-                                        startTransfer(ip);
+                                        onDeviceConnectedUI(ssid, hostIp);
+                                        startTransfer(hostIp);
                                     });
                                 }
 
                                 @Override
                                 public void onFailed(String reason) {
                                     runOnUiThread(() -> {
-                                        tvRadarStatus.setText("⚠️ Direct connect fallback: " + reason);
-                                        startTransfer(ip);
+                                        tvRadarStatus.setText("⚠️ Connection failed: " + reason);
+                                        Toast.makeText(SendActivity.this, reason, Toast.LENGTH_LONG).show();
                                     });
                                 }
                             });
                         } else {
-                            startTransfer(ip);
+                            onDeviceConnectedUI("LAN Receiver", qrIp);
+                            startTransfer(qrIp);
                         }
                     } else {
                         Toast.makeText(this, "Invalid Drop High Speed QR", Toast.LENGTH_SHORT).show();
@@ -69,10 +70,13 @@ public class SendActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_send);
 
+        tvSendHeader = findViewById(R.id.tvSendHeader);
         tvSelectedCount = findViewById(R.id.tvSelectedCount);
         tvRadarStatus = findViewById(R.id.tvRadarStatus);
         btnDetectedDevice = findViewById(R.id.btnDetectedDevice);
+        scanSectionBox = findViewById(R.id.scanSectionBox);
         sendProgressBox = findViewById(R.id.sendProgressBox);
+        tvConnectedDevice = findViewById(R.id.tvConnectedDevice);
         tvSendFile = findViewById(R.id.tvSendFile);
         progressSend = findViewById(R.id.progressSend);
         tvSendSpeed = findViewById(R.id.tvSendSpeed);
@@ -82,12 +86,15 @@ public class SendActivity extends AppCompatActivity {
         tvSelectedCount.setText(uris.size() + " item(s) ready to send");
 
         btnDetectedDevice.setOnClickListener(v -> {
-            if (detectedIp != null) startTransfer(detectedIp);
+            if (detectedIp != null) {
+                onDeviceConnectedUI("Nearby Receiver", detectedIp);
+                startTransfer(detectedIp);
+            }
         });
 
         btnScanQr.setOnClickListener(v -> {
             ScanOptions options = new ScanOptions();
-            options.setPrompt("Scan Receiver's QR Code (Auto-Connects Direct Wi-Fi)");
+            options.setPrompt("Scan Receiver's QR Code");
             options.setBeepEnabled(false);
             options.setOrientationLocked(true);
             qrLauncher.launch(options);
@@ -101,6 +108,14 @@ public class SendActivity extends AppCompatActivity {
                     btnDetectedDevice.setVisibility(View.VISIBLE);
                 })
         );
+    }
+
+    private void onDeviceConnectedUI(String deviceLabel, String ip) {
+        radarRunning[0] = false;
+        scanSectionBox.setVisibility(View.GONE);
+        tvSendHeader.setText("Transferring Files");
+        sendProgressBox.setVisibility(View.VISIBLE);
+        tvConnectedDevice.setText("🔗 Connected to " + deviceLabel + " (" + ip + ")");
     }
 
     private void startTransfer(String targetIp) {
@@ -136,6 +151,8 @@ public class SendActivity extends AppCompatActivity {
             public void onError(String message) {
                 runOnUiThread(() -> {
                     tvSendFile.setText("❌ " + message);
+                    scanSectionBox.setVisibility(View.VISIBLE);
+                    tvSendHeader.setText("Select Receiver");
                     Toast.makeText(SendActivity.this, message, Toast.LENGTH_LONG).show();
                 });
             }
