@@ -42,6 +42,11 @@ public class SendActivity extends AppCompatActivity {
                         String[] parts = payload.split("\\|");
                         String qrIp = parts[0].split(":")[0];
 
+                        if (qrIp.startsWith("127.") || qrIp.equals("0.0.0.0")) {
+                            Toast.makeText(this, "PC Wi-Fi is not connected! Connect PC to Phone Hotspot first.", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+
                         if (parts.length >= 3 && !parts[1].isEmpty()) {
                             String ssid = parts[1];
                             String pass = parts[2];
@@ -99,10 +104,43 @@ public class SendActivity extends AppCompatActivity {
         Button btnDisconnectSession = findViewById(R.id.btnDisconnectSession);
 
         startTwoWayBackgroundReceiver();
-        TransferEngine.startUdpBeacon(this, radarRunning);
 
         List<Uri> uris = SelectionStore.getSelectedUris();
         tvSelectedCount.setText(uris.isEmpty() ? "Connect first, then select files anytime" : uris.size() + " item(s) ready to send");
+
+        Button btnStartPcHotspot = new Button(this);
+        btnStartPcHotspot.setText("📡 START HOTSPOT FOR PC CONNECT");
+        btnStartPcHotspot.setBackgroundResource(R.drawable.bg_btn_cyan);
+        btnStartPcHotspot.setTextColor(0xFF00E5FF);
+        btnStartPcHotspot.setAllCaps(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (int) (50 * getResources().getDisplayMetrics().density));
+        lp.topMargin = (int) (12 * getResources().getDisplayMetrics().density);
+        btnStartPcHotspot.setLayoutParams(lp);
+        scanSectionBox.addView(btnStartPcHotspot);
+
+        btnStartPcHotspot.setOnClickListener(v -> {
+            tvRadarStatus.setText("Starting Direct Hotspot for PC...");
+            AutoHotspotManager.startDirectHotspot(this, new AutoHotspotManager.HotspotCallback() {
+                @Override
+                public void onHotspotStarted(String ssid, String password, String localIp) {
+                    runOnUiThread(() -> {
+                        tvRadarStatus.setText("📶 Connect PC Wi-Fi to:\nName: " + ssid + "   |   Pass: " + password);
+                        btnStartPcHotspot.setText("✅ Hotspot Active: " + ssid);
+                        Toast.makeText(SendActivity.this, "Connect your PC Wi-Fi to " + ssid, Toast.LENGTH_LONG).show();
+                    });
+                }
+
+                @Override
+                public void onFailed(String reason) {
+                    runOnUiThread(() -> {
+                        tvRadarStatus.setText("⚠️ Turn ON Phone Personal Hotspot & connect PC");
+                        Toast.makeText(SendActivity.this, "Enable Phone Hotspot & connect PC Wi-Fi", Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+        });
 
         btnSendMore.setOnClickListener(v -> {
             Intent i = new Intent(this, MainActivity.class);
@@ -112,6 +150,7 @@ public class SendActivity extends AppCompatActivity {
 
         btnDisconnectSession.setOnClickListener(v -> {
             SelectionStore.clearSession();
+            AutoHotspotManager.stopDirectHotspot();
             AutoHotspotManager.disconnectDirectWifi(this);
             finish();
         });
@@ -141,8 +180,14 @@ public class SendActivity extends AppCompatActivity {
             qrLauncher.launch(options);
         });
 
+        String myIp = NetworkHelper.getLocalIpAddress();
+        String myName = NetworkHelper.getDeviceName();
+
         TransferEngine.startUdpListener(radarRunning, (deviceName, ipAddress, bandInfo) ->
                 runOnUiThread(() -> {
+                    if (ipAddress.equals(myIp) || ipAddress.startsWith("127.") || deviceName.equals(myName)) {
+                        return;
+                    }
                     detectedIp = ipAddress;
                     detectedDeviceName = deviceName;
                     tvRadarStatus.setText("1 Nearby Device Found");
@@ -185,6 +230,7 @@ public class SendActivity extends AppCompatActivity {
             @Override
             public void onComplete(int totalFiles, String savePath) {
                 runOnUiThread(() -> {
+                    if (totalFiles <= 0) return;
                     progressSend.setProgress(100);
                     tvSendFile.setText("✅ Received " + totalFiles + " file(s) from PC!");
                     tvSendSpeed.setText("Saved in: Download/DropHighSpeed");
