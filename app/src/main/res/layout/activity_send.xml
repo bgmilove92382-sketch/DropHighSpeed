@@ -56,7 +56,6 @@
                 android:textColor="#00E5FF"
                 android:textSize="14sp" />
 
-            <!-- Nearby Device Card with 2-Letter Avatar Icon -->
             <LinearLayout
                 android:id="@+id/nearbyDeviceCard"
                 android:layout_width="match_parent"
@@ -90,7 +89,7 @@
                         android:id="@+id/tvDetectedName"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Redmi Note 10S"
+                        android:text="Receiver Device"
                         android:textColor="#FFFFFF"
                         android:textSize="15sp"
                         android:textStyle="bold" />
@@ -144,8 +143,8 @@
 
             <TextView
                 android:id="@+id/tvConnectedAvatar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 android:background="@drawable/bg_circle_checked"
                 android:gravity="center"
                 android:text="RM"
@@ -159,9 +158,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:layout_weight="1"
-                android:text="🔗 Connected to Receiver"
+                android:text="🔗 Connected"
                 android:textColor="#00E5FF"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -192,6 +191,28 @@
             android:text="0.00 MB/s"
             android:textColor="#00E5FF"
             android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnSendMore"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_btn_blue"
+            android:text="➕  SEND MORE FILES"
+            android:textColor="#FFFFFF"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnDisconnectSession"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_btn_cyan"
+            android:text="DISCONNECT"
+            android:textColor="#00E5FF"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 

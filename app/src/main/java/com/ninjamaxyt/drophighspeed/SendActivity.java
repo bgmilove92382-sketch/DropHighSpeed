@@ -1,5 +1,6 @@
 package com.ninjamaxyt.drophighspeed;
 
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -86,9 +87,32 @@ public class SendActivity extends AppCompatActivity {
         progressSend = findViewById(R.id.progressSend);
         tvSendSpeed = findViewById(R.id.tvSendSpeed);
         Button btnScanQr = findViewById(R.id.btnScanQr);
+        Button btnSendMore = findViewById(R.id.btnSendMore);
+        Button btnDisconnectSession = findViewById(R.id.btnDisconnectSession);
 
         List<Uri> uris = SelectionStore.getSelectedUris();
         tvSelectedCount.setText(uris.size() + " item(s) ready to send");
+
+        btnSendMore.setOnClickListener(v -> {
+            Intent i = new Intent(this, MainActivity.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(i);
+        });
+
+        btnDisconnectSession.setOnClickListener(v -> {
+            SelectionStore.clearSession();
+            AutoHotspotManager.disconnectDirectWifi(this);
+            finish();
+        });
+
+        // If already connected from previous batch, send immediately without re-scanning
+        if (SelectionStore.activeTargetIp != null) {
+            onDeviceConnectedUI(SelectionStore.activeTargetName != null ? SelectionStore.activeTargetName : "Receiver", SelectionStore.activeTargetIp);
+            if (!uris.isEmpty()) {
+                startTransfer(SelectionStore.activeTargetIp);
+            }
+            return;
+        }
 
         nearbyDeviceCard.setOnClickListener(v -> {
             if (detectedIp != null) {
@@ -112,7 +136,7 @@ public class SendActivity extends AppCompatActivity {
                     tvRadarStatus.setText("1 Nearby Device Found");
                     tvDeviceAvatar.setText(getInitials(deviceName));
                     tvDetectedName.setText(deviceName);
-                    tvDetectedSub.setText(ipAddress + " • Tap to Send");
+                    tvDetectedSub.setText("Nearby Device • Tap to Send");
                     nearbyDeviceCard.setVisibility(View.VISIBLE);
                 })
         );
@@ -130,17 +154,19 @@ public class SendActivity extends AppCompatActivity {
 
     private void onDeviceConnectedUI(String deviceLabel, String ip) {
         radarRunning[0] = false;
+        SelectionStore.activeTargetIp = ip;
+        SelectionStore.activeTargetName = deviceLabel;
         scanSectionBox.setVisibility(View.GONE);
         tvSendHeader.setText("Connected");
         sendProgressBox.setVisibility(View.VISIBLE);
         tvConnectedAvatar.setText(getInitials(deviceLabel));
-        tvConnectedDevice.setText("🔗 Connected to " + deviceLabel + " (" + ip + ")");
+        tvConnectedDevice.setText("🔗 Connected to " + deviceLabel);
     }
 
     private void startTransfer(String targetIp) {
         List<Uri> uris = SelectionStore.getSelectedUris();
         if (uris.isEmpty()) {
-            Toast.makeText(this, "No items selected!", Toast.LENGTH_SHORT).show();
+            tvSendFile.setText("Ready for next files");
             return;
         }
         sendProgressBox.setVisibility(View.VISIBLE);
@@ -161,15 +187,16 @@ public class SendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressSend.setProgress(100);
                     tvSendFile.setText("✅ Sent " + totalFiles + " file(s)!");
+                    tvSelectedCount.setText("Connected • Tap 'Send More Files' to add more");
                     SelectionStore.clear();
-                    Toast.makeText(SendActivity.this, "Transfer Complete!", Toast.LENGTH_LONG).show();
+                    Toast.makeText(SendActivity.this, "Transfer Complete!", Toast.LENGTH_SHORT).show();
                 });
             }
 
             @Override
             public void onError(String message) {
                 runOnUiThread(() -> {
-                    tvSendFile.setText("❌ " + message);
+                    tvSendFile.setText("⚠️ " + message);
                     Toast.makeText(SendActivity.this, message, Toast.LENGTH_LONG).show();
                 });
             }
@@ -180,6 +207,5 @@ public class SendActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         radarRunning[0] = false;
-        AutoHotspotManager.disconnectDirectWifi(this);
     }
 }

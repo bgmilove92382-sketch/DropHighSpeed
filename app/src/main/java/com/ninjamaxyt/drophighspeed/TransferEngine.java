@@ -2,6 +2,7 @@ package com.ninjamaxyt.drophighspeed;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
@@ -11,6 +12,7 @@ import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.DatagramPacket;
@@ -50,7 +52,7 @@ public class TransferEngine {
                 socket = new Socket();
                 socket.setTcpNoDelay(true);
                 socket.setSendBufferSize(BUFFER_SIZE * 2);
-                socket.connect(new InetSocketAddress(targetIp, TCP_PORT), 6000);
+                socket.connect(new InetSocketAddress(targetIp, TCP_PORT), 7000);
 
                 DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(), BUFFER_SIZE));
                 DataInputStream dis = new DataInputStream(socket.getInputStream());
@@ -64,11 +66,15 @@ public class TransferEngine {
                     String fileName = getFileName(resolver, uri);
                     long fileSize = getFileSize(resolver, uri);
 
+                    InputStream is = openUriStream(resolver, uri);
+                    if (is == null) {
+                        dos.writeUTF(fileName);
+                        dos.writeLong(0L);
+                        continue;
+                    }
+
                     dos.writeUTF(fileName);
                     dos.writeLong(fileSize);
-
-                    InputStream is = resolver.openInputStream(uri);
-                    if (is == null) continue;
 
                     long sentBytes = 0;
                     long startTime = System.currentTimeMillis();
@@ -93,8 +99,7 @@ public class TransferEngine {
                 }
 
                 allBytesWritten = true;
-                // Wait for 1-byte ACK from receiver so socket never resets prematurely
-                socket.setSoTimeout(4000);
+                socket.setSoTimeout(5000);
                 try {
                     dis.readBoolean();
                 } catch (Exception ignored) {}
@@ -107,12 +112,23 @@ public class TransferEngine {
                 if (allBytesWritten) {
                     callback.onComplete(totalFiles, targetIp);
                 } else {
-                    callback.onError("Send Failed: " + e.getMessage());
+                    callback.onError("Transfer interrupted. Tap Send More to retry.");
                 }
             } finally {
                 try { if (socket != null) socket.close(); } catch (Exception ignored) {}
             }
         }).start();
+    }
+
+    private static InputStream openUriStream(ContentResolver resolver, Uri uri) {
+        try {
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                return new FileInputStream(new File(uri.getPath()));
+            }
+            return resolver.openInputStream(uri);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     public static ServerSocket startReceiverServer(TransferCallback callback) {
@@ -167,11 +183,10 @@ public class TransferEngine {
                         bos.close();
                     }
 
-                    // Send clean ACK back to sender before closing socket
                     try {
                         dos.writeBoolean(true);
                         dos.flush();
-                        Thread.sleep(250);
+                        Thread.sleep(300);
                     } catch (Exception ignored) {}
 
                     dis.close();
@@ -180,7 +195,7 @@ public class TransferEngine {
                 }
             } catch (Exception e) {
                 if (serverHolder[0] != null && !serverHolder[0].isClosed()) {
-                    callback.onError("Receive Error: " + e.getMessage());
+                    callback.onError("Receive stopped");
                 }
             }
         }).start();
@@ -203,12 +218,10 @@ public class TransferEngine {
                         String msg = "DROPHS|" + deviceName + "|" + ip + "|" + band;
                         byte[] data = msg.getBytes(StandardCharsets.UTF_8);
 
-                        // 1. Global broadcast
                         try {
                             socket.send(new DatagramPacket(data, data.length, InetAddress.getByName("255.255.255.255"), UDP_PORT));
                         } catch (Exception ignored) {}
 
-                        // 2. Subnet-directed broadcast (works even when hotspot/router blocks 255.255.255.255)
                         try {
                             for (NetworkInterface nif : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                                 if (!nif.isUp() || nif.isLoopback()) continue;
@@ -267,22 +280,35 @@ public class TransferEngine {
     }
 
     private static String getFileName(ContentResolver resolver, Uri uri) {
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            return new File(uri.getPath()).getName();
+        }
         String name = "file_" + System.currentTimeMillis();
         try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (idx != -1) name = cursor.getString(idx);
+                if (idx != -1 && cursor.getString(idx) != null) name = cursor.getString(idx);
             }
         } catch (Exception ignored) {}
         return name;
     }
 
     private static long getFileSize(ContentResolver resolver, Uri uri) {
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            File f = new File(uri.getPath());
+            if (f.exists()) return f.length();
+        }
         try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 int idx = cursor.getColumnIndex(OpenableColumns.SIZE);
-                if (idx != -1) return cursor.getLong(idx);
+                if (idx != -1) {
+                    long s = cursor.getLong(idx);
+                    if (s > 0) return s;
+                }
             }
+        } catch (Exception ignored) {}
+        try (AssetFileDescriptor afd = resolver.openAssetFileDescriptor(uri, "r")) {
+            if (afd != null && afd.getLength() > 0) return afd.getLength();
         } catch (Exception ignored) {}
         return 0;
     }

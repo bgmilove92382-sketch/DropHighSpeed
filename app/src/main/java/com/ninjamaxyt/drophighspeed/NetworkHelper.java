@@ -28,6 +28,19 @@ public class NetworkHelper {
         return Character.isUpperCase(first) ? s : Character.toUpperCase(first) + s.substring(1);
     }
 
+    public static boolean isConnectedToExternalWifi(Context context) {
+        try {
+            WifiManager wifiManager = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifiManager != null && wifiManager.isWifiEnabled()) {
+                WifiInfo info = wifiManager.getConnectionInfo();
+                if (info != null && info.getNetworkId() != -1) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     public static String getLocalIpAddress() {
         try {
             List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
@@ -37,7 +50,8 @@ public class NetworkHelper {
                     List<InetAddress> addrs = Collections.list(intf.getInetAddresses());
                     for (InetAddress addr : addrs) {
                         if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
-                            return addr.getHostAddress();
+                            String ip = addr.getHostAddress();
+                            if (ip != null && !ip.startsWith("192.0.0.")) return ip;
                         }
                     }
                 }
@@ -46,7 +60,8 @@ public class NetworkHelper {
                 List<InetAddress> addrs = Collections.list(intf.getInetAddresses());
                 for (InetAddress addr : addrs) {
                     if (!addr.isLoopbackAddress() && addr instanceof Inet4Address) {
-                        return addr.getHostAddress();
+                        String ip = addr.getHostAddress();
+                        if (ip != null && !ip.startsWith("192.0.0.")) return ip;
                     }
                 }
             }
@@ -71,7 +86,7 @@ public class NetworkHelper {
             }
             String ip = getLocalIpAddress();
             if (!ip.equals("0.0.0.0")) {
-                return "📡 Hotspot / LAN Active (" + ip + ")";
+                return "📡 Direct Hotspot Ready";
             }
         } catch (Exception ignored) {}
         return "⚠️ Connect Wi-Fi or Hotspot";

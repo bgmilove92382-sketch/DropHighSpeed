@@ -9,6 +9,10 @@ import java.util.Map;
 public class SelectionStore {
     public static final Map<String, MediaItem> selectedMap = new LinkedHashMap<>();
 
+    // Active connected receiver session (keeps connection alive for Send More Files)
+    public static String activeTargetIp = null;
+    public static String activeTargetName = null;
+
     public static void toggle(MediaItem item) {
         if (selectedMap.containsKey(item.id)) {
             selectedMap.remove(item.id);
@@ -37,5 +41,10 @@ public class SelectionStore {
 
     public static void clear() {
         selectedMap.clear();
+    }
+
+    public static void clearSession() {
+        activeTargetIp = null;
+        activeTargetName = null;
     }
 }

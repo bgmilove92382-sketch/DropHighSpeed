@@ -92,7 +92,7 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable bandUpdater = new Runnable() {
         @Override
         public void run() {
-            tvBandBadge.setText(NetworkHelper.getWifiBandInfo(MainActivity.this));
+            tvBandBadge.setText(SelectionStore.activeTargetName != null ? "🔗 " + SelectionStore.activeTargetName : NetworkHelper.getWifiBandInfo(MainActivity.this));
             handler.postDelayed(this, 2500);
         }
     };
@@ -186,12 +186,14 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "Tap circle ○ to select items first!", Toast.LENGTH_SHORT).show();
                 return;
             }
+            if (SelectionStore.activeTargetIp != null) { startActivity(new Intent(this, SendActivity.class)); return; }
             Intent i = new Intent(this, PrepActivity.class);
             i.putExtra("MODE", "SEND");
             startActivity(i);
         });
 
         btnReceive.setOnClickListener(v -> {
+            if (SelectionStore.activeTargetIp != null) { startActivity(new Intent(this, SendActivity.class)); return; }
             Intent i = new Intent(this, PrepActivity.class);
             i.putExtra("MODE", "RECEIVE");
             startActivity(i);
