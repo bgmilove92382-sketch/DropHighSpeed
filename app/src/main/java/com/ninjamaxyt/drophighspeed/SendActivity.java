@@ -13,6 +13,11 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.appcompat.app.AppCompatActivity;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.List;
 import java.util.Locale;
 
@@ -21,6 +26,7 @@ public class SendActivity extends AppCompatActivity {
     private final boolean[] radarRunning = {true};
     private String detectedIp = null;
     private String detectedDeviceName = "Receiver";
+    private ServerSocket twoWayReceiverSocket;
 
     private TextView tvSendHeader, tvSelectedCount, tvRadarStatus, tvDeviceAvatar, tvDetectedName, tvDetectedSub;
     private TextView tvConnectedAvatar, tvConnectedDevice, tvSendFile, tvSendSpeed;
@@ -45,6 +51,7 @@ public class SendActivity extends AppCompatActivity {
                                 public void onConnected(android.net.Network network, String hostIp) {
                                     runOnUiThread(() -> {
                                         onDeviceConnectedUI(ssid, hostIp);
+                                        sendTwoWayPairHandshake(hostIp);
                                         startTransfer(hostIp);
                                     });
                                 }
@@ -58,7 +65,8 @@ public class SendActivity extends AppCompatActivity {
                                 }
                             });
                         } else {
-                            onDeviceConnectedUI(detectedDeviceName, qrIp);
+                            onDeviceConnectedUI("PC / Receiver", qrIp);
+                            sendTwoWayPairHandshake(qrIp);
                             startTransfer(qrIp);
                         }
                     } else {
@@ -90,6 +98,8 @@ public class SendActivity extends AppCompatActivity {
         Button btnSendMore = findViewById(R.id.btnSendMore);
         Button btnDisconnectSession = findViewById(R.id.btnDisconnectSession);
 
+        startTwoWayBackgroundReceiver();
+
         List<Uri> uris = SelectionStore.getSelectedUris();
         tvSelectedCount.setText(uris.size() + " item(s) ready to send");
 
@@ -105,9 +115,9 @@ public class SendActivity extends AppCompatActivity {
             finish();
         });
 
-        // If already connected from previous batch, send immediately without re-scanning
         if (SelectionStore.activeTargetIp != null) {
             onDeviceConnectedUI(SelectionStore.activeTargetName != null ? SelectionStore.activeTargetName : "Receiver", SelectionStore.activeTargetIp);
+            sendTwoWayPairHandshake(SelectionStore.activeTargetIp);
             if (!uris.isEmpty()) {
                 startTransfer(SelectionStore.activeTargetIp);
             }
@@ -117,13 +127,14 @@ public class SendActivity extends AppCompatActivity {
         nearbyDeviceCard.setOnClickListener(v -> {
             if (detectedIp != null) {
                 onDeviceConnectedUI(detectedDeviceName, detectedIp);
+                sendTwoWayPairHandshake(detectedIp);
                 startTransfer(detectedIp);
             }
         });
 
         btnScanQr.setOnClickListener(v -> {
             ScanOptions options = new ScanOptions();
-            options.setPrompt("Scan Receiver's QR Code");
+            options.setPrompt("Scan PC or Receiver QR Code");
             options.setBeepEnabled(false);
             options.setOrientationLocked(true);
             qrLauncher.launch(options);
@@ -136,14 +147,56 @@ public class SendActivity extends AppCompatActivity {
                     tvRadarStatus.setText("1 Nearby Device Found");
                     tvDeviceAvatar.setText(getInitials(deviceName));
                     tvDetectedName.setText(deviceName);
-                    tvDetectedSub.setText("Nearby Device • Tap to Send");
+                    tvDetectedSub.setText("Nearby Device • Tap to Pair & Send");
                     nearbyDeviceCard.setVisibility(View.VISIBLE);
                 })
         );
     }
 
+    private void sendTwoWayPairHandshake(String targetIp) {
+        new Thread(() -> {
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(targetIp, TransferEngine.TCP_PORT), 4000);
+                DataOutputStream dos = new DataOutputStream(s.getOutputStream());
+                DataInputStream dis = new DataInputStream(s.getInputStream());
+                dos.writeInt(0); // 0 files = Two-Way Pair Handshake
+                dos.writeUTF(NetworkHelper.getDeviceName());
+                dos.flush();
+                s.setSoTimeout(3000);
+                dis.readBoolean();
+            } catch (Exception ignored) {}
+        }).start();
+    }
+
+    private void startTwoWayBackgroundReceiver() {
+        twoWayReceiverSocket = TransferEngine.startReceiverServer(new TransferEngine.TransferCallback() {
+            @Override
+            public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
+                runOnUiThread(() -> {
+                    sendProgressBox.setVisibility(View.VISIBLE);
+                    tvSendFile.setText("⬇ Receiving [" + fileIndex + "/" + totalFiles + "]: " + fileName);
+                    progressSend.setProgress(percent);
+                    tvSendSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
+                });
+            }
+
+            @Override
+            public void onComplete(int totalFiles, String savePath) {
+                runOnUiThread(() -> {
+                    progressSend.setProgress(100);
+                    tvSendFile.setText("✅ Received " + totalFiles + " file(s) from PC!");
+                    tvSendSpeed.setText("Saved in: Download/DropHighSpeed");
+                    Toast.makeText(SendActivity.this, "Received " + totalFiles + " file(s)!", Toast.LENGTH_LONG).show();
+                });
+            }
+
+            @Override
+            public void onError(String message) {}
+        });
+    }
+
     private String getInitials(String name) {
-        if (name == null || name.trim().isEmpty()) return "DV";
+        if (name == null || name.trim().isEmpty()) return "PC";
         String clean = name.trim().replaceAll("[^A-Za-z0-9 ]", "");
         String[] words = clean.split("\\s+");
         if (words.length >= 2 && !words[0].isEmpty() && !words[1].isEmpty()) {
@@ -157,16 +210,16 @@ public class SendActivity extends AppCompatActivity {
         SelectionStore.activeTargetIp = ip;
         SelectionStore.activeTargetName = deviceLabel;
         scanSectionBox.setVisibility(View.GONE);
-        tvSendHeader.setText("Connected");
+        tvSendHeader.setText("Connected (Two-Way)");
         sendProgressBox.setVisibility(View.VISIBLE);
         tvConnectedAvatar.setText(getInitials(deviceLabel));
-        tvConnectedDevice.setText("🔗 Connected to " + deviceLabel);
+        tvConnectedDevice.setText("🔗 Two-Way Connected: " + deviceLabel);
     }
 
     private void startTransfer(String targetIp) {
         List<Uri> uris = SelectionStore.getSelectedUris();
         if (uris.isEmpty()) {
-            tvSendFile.setText("Ready for next files");
+            tvSendFile.setText("Two-Way Ready • Send or Receive anytime");
             return;
         }
         sendProgressBox.setVisibility(View.VISIBLE);
@@ -176,7 +229,7 @@ public class SendActivity extends AppCompatActivity {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                 runOnUiThread(() -> {
-                    tvSendFile.setText("[" + fileIndex + "/" + totalFiles + "] " + fileName);
+                    tvSendFile.setText("⬆ Sending [" + fileIndex + "/" + totalFiles + "] " + fileName);
                     progressSend.setProgress(percent);
                     tvSendSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
                 });
@@ -187,7 +240,7 @@ public class SendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressSend.setProgress(100);
                     tvSendFile.setText("✅ Sent " + totalFiles + " file(s)!");
-                    tvSelectedCount.setText("Connected • Tap 'Send More Files' to add more");
+                    tvSelectedCount.setText("Two-Way Connected • Send More or Receive from PC");
                     SelectionStore.clear();
                     Toast.makeText(SendActivity.this, "Transfer Complete!", Toast.LENGTH_SHORT).show();
                 });
@@ -207,5 +260,8 @@ public class SendActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         radarRunning[0] = false;
+        try {
+            if (twoWayReceiverSocket != null && !twoWayReceiverSocket.isClosed()) twoWayReceiverSocket.close();
+        } catch (Exception ignored) {}
     }
 }
