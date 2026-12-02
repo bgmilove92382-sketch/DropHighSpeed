@@ -1,9 +1,16 @@
 package com.ninjamaxyt.drophighspeed;
 
+import android.Manifest;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
@@ -13,11 +20,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import com.journeyapps.barcodescanner.ScanContract;
 import com.journeyapps.barcodescanner.ScanOptions;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -30,6 +37,7 @@ public class SendActivity extends AppCompatActivity {
     private String detectedIp = null;
     private String detectedDeviceName = "Receiver";
     private ServerSocket twoWayReceiverSocket;
+    private WifiManager.LocalOnlyHotspotReservation hotspotReservation;
 
     private TextView tvSendHeader, tvSelectedCount, tvRadarStatus, tvDeviceAvatar, tvDetectedName, tvDetectedSub;
     private TextView tvConnectedAvatar, tvConnectedDevice, tvSendFile, tvSendSpeed;
@@ -123,33 +131,7 @@ public class SendActivity extends AppCompatActivity {
         btnStartPcHotspot.setLayoutParams(lp);
         scanSectionBox.addView(btnStartPcHotspot);
 
-        btnStartPcHotspot.setOnClickListener(v -> {
-            tvRadarStatus.setText("Starting Direct Hotspot for PC...");
-            try {
-                Method m = AutoHotspotManager.class.getDeclaredMethod(
-                        "startDirectHotspot",
-                        android.content.Context.class,
-                        AutoHotspotManager.HotspotCallback.class
-                );
-                m.invoke(null, this, new AutoHotspotManager.HotspotCallback() {
-                    @Override
-                    public void onHotspotStarted(String ssid, String password, String localIp) {
-                        runOnUiThread(() -> {
-                            tvRadarStatus.setText("📶 Connect PC Wi-Fi to:\nName: " + ssid + "   |   Pass: " + password);
-                            btnStartPcHotspot.setText("✅ Hotspot Active: " + ssid);
-                            Toast.makeText(SendActivity.this, "Connect your PC Wi-Fi to " + ssid, Toast.LENGTH_LONG).show();
-                        });
-                    }
-
-                    @Override
-                    public void onFailed(String reason) {
-                        runOnUiThread(() -> openHotspotFallback());
-                    }
-                });
-            } catch (Exception e) {
-                openHotspotFallback();
-            }
-        });
+        btnStartPcHotspot.setOnClickListener(v -> startNativeDirectHotspot(btnStartPcHotspot));
 
         btnSendMore.setOnClickListener(v -> {
             Intent i = new Intent(this, MainActivity.class);
@@ -159,10 +141,10 @@ public class SendActivity extends AppCompatActivity {
 
         btnDisconnectSession.setOnClickListener(v -> {
             SelectionStore.clearSession();
-            try {
-                Method stopM = AutoHotspotManager.class.getDeclaredMethod("stopDirectHotspot");
-                stopM.invoke(null);
-            } catch (Exception ignored) {}
+            if (hotspotReservation != null) {
+                try { hotspotReservation.close(); } catch (Exception ignored) {}
+                hotspotReservation = null;
+            }
             AutoHotspotManager.disconnectDirectWifi(this);
             finish();
         });
@@ -209,6 +191,52 @@ public class SendActivity extends AppCompatActivity {
                     nearbyDeviceCard.setVisibility(View.VISIBLE);
                 })
         );
+    }
+
+    private void startNativeDirectHotspot(Button btn) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            openHotspotFallback();
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            openHotspotFallback();
+            return;
+        }
+        tvRadarStatus.setText("Starting Direct Hotspot for PC...");
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) {
+                openHotspotFallback();
+                return;
+            }
+            wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
+                @Override
+                public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
+                    super.onStarted(reservation);
+                    hotspotReservation = reservation;
+                    String ssid = "AndroidShare";
+                    String pass = "";
+                    if (reservation.getWifiConfiguration() != null) {
+                        ssid = reservation.getWifiConfiguration().SSID;
+                        pass = reservation.getWifiConfiguration().preSharedKey;
+                    }
+                    final String finalSsid = ssid;
+                    final String finalPass = pass;
+                    runOnUiThread(() -> {
+                        tvRadarStatus.setText("📶 Connect PC Wi-Fi to:\nName: " + finalSsid + "   |   Pass: " + finalPass);
+                        btn.setText("✅ Hotspot Active: " + finalSsid);
+                    });
+                }
+
+                @Override
+                public void onFailed(int reason) {
+                    super.onFailed(reason);
+                    runOnUiThread(() -> openHotspotFallback());
+                }
+            }, new Handler(Looper.getMainLooper()));
+        } catch (Exception e) {
+            openHotspotFallback();
+        }
     }
 
     private void openHotspotFallback() {
@@ -331,6 +359,9 @@ public class SendActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         radarRunning[0] = false;
+        if (hotspotReservation != null) {
+            try { hotspotReservation.close(); } catch (Exception ignored) {}
+        }
         try {
             if (twoWayReceiverSocket != null && !twoWayReceiverSocket.isClosed()) twoWayReceiverSocket.close();
         } catch (Exception ignored) {}
