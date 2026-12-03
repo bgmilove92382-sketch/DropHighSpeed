@@ -100,6 +100,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().getDecorView().setBackgroundColor(0xFF05080F);
         setContentView(R.layout.activity_main);
 
         tvBandBadge = findViewById(R.id.tvBandBadge);
