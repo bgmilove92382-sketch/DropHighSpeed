@@ -44,14 +44,13 @@ public class ReceiveActivity extends AppCompatActivity {
     private ImageView ivQrCode;
     private ProgressBar progressRecv;
     private Button btnSendBackFromReceiver;
+    private final List<Uri> recvSendBackQueue = new ArrayList<>();
 
     private final ActivityResultLauncher<String[]> pickFilesToSendBack =
             registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
                 if (uris != null && !uris.isEmpty()) {
-                    SelectionStore.clear();
-                    for (Uri u : uris) {
-                        SelectionStore.toggle(u);
-                    }
+                    recvSendBackQueue.clear();
+                    recvSendBackQueue.addAll(uris);
                     showSelectedQueueDialogAndSend();
                 }
             });
@@ -212,7 +211,7 @@ public class ReceiveActivity extends AppCompatActivity {
     }
 
     private void showSelectedQueueDialogAndSend() {
-        List<Uri> list = new ArrayList<>(SelectionStore.getSelectedUris());
+        List<Uri> list = new ArrayList<>(recvSendBackQueue);
         if (list.isEmpty() || connectedPeerIp == null) return;
 
         String[] names = new String[list.size()];
@@ -224,11 +223,11 @@ public class ReceiveActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("Selected Files (" + list.size() + ") — Tap item to remove")
                 .setItems(names, (dialog, which) -> {
-                    SelectionStore.remove(list.get(which));
+                    recvSendBackQueue.remove(which);
                     showSelectedQueueDialogAndSend();
                 })
                 .setPositiveButton("➤ SEND NOW (" + list.size() + ")", (d, w) -> {
-                    TransferEngine.sendFiles(this, connectedPeerIp, SelectionStore.getSelectedUris(), new TransferEngine.TransferCallback() {
+                    TransferEngine.sendFiles(this, connectedPeerIp, new ArrayList<>(recvSendBackQueue), new TransferEngine.TransferCallback() {
                         @Override
                         public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                             runOnUiThread(() -> {
@@ -243,7 +242,7 @@ public class ReceiveActivity extends AppCompatActivity {
                             runOnUiThread(() -> {
                                 if (progressRecv != null) progressRecv.setProgress(100);
                                 if (tvRecvFile != null) tvRecvFile.setText("✅ Sent " + totalFiles + " file(s) back!");
-                                SelectionStore.clear();
+                                recvSendBackQueue.clear();
                             });
                         }
 

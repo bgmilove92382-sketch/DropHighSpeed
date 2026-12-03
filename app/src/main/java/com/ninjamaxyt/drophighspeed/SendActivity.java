@@ -41,6 +41,7 @@ public class SendActivity extends AppCompatActivity {
     private LinearLayout scanSectionBox, nearbyDeviceCard, sendProgressBox;
     private ProgressBar progressSend;
     private Button btnViewQueue;
+    private final List<Uri> customSendQueue = new ArrayList<>();
 
     private final ActivityResultLauncher<ScanOptions> qrLauncher =
             registerForActivityResult(new ScanContract(), result -> {
@@ -212,13 +213,15 @@ public class SendActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         updateQueueSummary();
-        if (SelectionStore.activeTargetIp != null && !SelectionStore.getSelectedUris().isEmpty()) {
+        if (!customSendQueue.isEmpty()) { customSendQueue.clear(); customSendQueue.addAll(SelectionStore.getSelectedUris()); customSendQueue.clear(); SelectionStore.clear(); }
+        if (SelectionStore.activeTargetIp != null && !customSendQueue.isEmpty()) {
             startTransfer(SelectionStore.activeTargetIp);
         }
     }
 
     private void updateQueueSummary() {
-        List<Uri> uris = SelectionStore.getSelectedUris();
+        if (customSendQueue.isEmpty() && !SelectionStore.getSelectedUris().isEmpty()) { customSendQueue.addAll(SelectionStore.getSelectedUris()); }
+        List<Uri> uris = customSendQueue;
         long totalBytes = 0;
         for (Uri u : uris) totalBytes += querySize(this, u);
         tvSelectedCount.setText(uris.isEmpty()
@@ -228,7 +231,7 @@ public class SendActivity extends AppCompatActivity {
     }
 
     private void showSelectedQueueDialog() {
-        List<Uri> list = new ArrayList<>(SelectionStore.getSelectedUris());
+        List<Uri> list = new ArrayList<>(customSendQueue);
         if (list.isEmpty()) {
             Toast.makeText(this, "No files selected! Tap 'Send More Files' to pick.", Toast.LENGTH_SHORT).show();
             return;
@@ -242,7 +245,7 @@ public class SendActivity extends AppCompatActivity {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("Selected Queue (" + list.size() + ") — Tap to remove")
                 .setItems(labels, (dialog, which) -> {
-                    SelectionStore.remove(list.get(which));
+                    customSendQueue.remove(which);
                     updateQueueSummary();
                     showSelectedQueueDialog();
                 })
@@ -276,7 +279,7 @@ public class SendActivity extends AppCompatActivity {
             } catch (Exception ignored) {}
         }).start();
 
-        if (!SelectionStore.getSelectedUris().isEmpty()) {
+        if (!customSendQueue.isEmpty()) {
             startTransfer(ip);
         } else {
             tvSendFile.setText("Connected! Tap 'Send More Files' or Receive anytime");
@@ -323,7 +326,8 @@ public class SendActivity extends AppCompatActivity {
     }
 
     private void startTransfer(String targetIp) {
-        List<Uri> uris = SelectionStore.getSelectedUris();
+        if (customSendQueue.isEmpty() && !SelectionStore.getSelectedUris().isEmpty()) { customSendQueue.addAll(SelectionStore.getSelectedUris()); }
+        List<Uri> uris = customSendQueue;
         if (uris.isEmpty()) return;
 
         sendProgressBox.setVisibility(View.VISIBLE);
@@ -344,7 +348,7 @@ public class SendActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     progressSend.setProgress(100);
                     tvSendFile.setText("✅ Sent " + totalFiles + " file(s)!");
-                    SelectionStore.clear();
+                    customSendQueue.clear(); SelectionStore.clear();
                     updateQueueSummary();
                     Toast.makeText(SendActivity.this, "All " + totalFiles + " files sent!", Toast.LENGTH_SHORT).show();
                 });
