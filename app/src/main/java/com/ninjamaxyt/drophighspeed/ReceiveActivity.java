@@ -1,151 +1,259 @@
 package com.ninjamaxyt.drophighspeed;
 
-import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.os.Build;
+import android.net.Uri;
+import android.net.wifi.p2p.WifiP2pDevice;
 import android.os.Bundle;
-import android.provider.Settings;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.app.ActivityCompat;
-import androidx.core.content.ContextCompat;
 import com.google.zxing.BarcodeFormat;
 import com.journeyapps.barcodescanner.BarcodeEncoder;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 public class ReceiveActivity extends AppCompatActivity {
 
-    private final boolean[] beaconRunning = {true};
+    private WifiDirectHelper p2pHelper;
     private ServerSocket serverSocket;
+    private volatile boolean keepRunning = true;
+    private String connectedPeerIp = null;
+    private String connectedPeerName = "Sender Phone";
 
-    private TextView tvReceiveBand, tvReceiveIp, tvReceiveStatus, tvReceiveSpeed;
+    private TextView tvRecvStatus, tvRecvDeviceInfo, tvRecvFile, tvRecvSpeed;
     private ImageView ivQrCode;
-    private ProgressBar progressReceive;
+    private ProgressBar progressRecv;
+    private Button btnSendBackFromReceiver;
+
+    private final ActivityResultLauncher<String[]> pickFilesToSendBack =
+            registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
+                if (uris != null && !uris.isEmpty()) {
+                    SelectionStore.clear();
+                    for (Uri u : uris) SelectionStore.toggle(u);
+                    showSelectedQueueDialogAndSend();
+                }
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_receive);
 
-        tvReceiveBand = findViewById(R.id.tvReceiveBand);
-        tvReceiveIp = findViewById(R.id.tvReceiveIp);
-        tvReceiveStatus = findViewById(R.id.tvReceiveStatus);
-        tvReceiveSpeed = findViewById(R.id.tvReceiveSpeed);
+        tvRecvStatus = findViewById(R.id.tvRecvStatus);
+        tvRecvDeviceInfo = findViewById(R.id.tvRecvDeviceInfo);
+        tvRecvFile = findViewById(R.id.tvRecvFile);
+        tvRecvSpeed = findViewById(R.id.tvRecvSpeed);
         ivQrCode = findViewById(R.id.ivQrCode);
-        progressReceive = findViewById(R.id.progressReceive);
+        progressRecv = findViewById(R.id.progressRecv);
 
-        ensureNearbyPermissions();
+        // Add "Send Files Back (Two-Way)" button dynamically below status
+        LinearLayout rootLayout = (LinearLayout) ivQrCode.getParent();
+        btnSendBackFromReceiver = new Button(this);
+        btnSendBackFromReceiver.setText("➤ SEND FILES TO CONNECTED PHONE");
+        btnSendBackFromReceiver.setBackgroundResource(R.drawable.bg_btn_blue);
+        btnSendBackFromReceiver.setTextColor(0xFFFFFFFF);
+        btnSendBackFromReceiver.setAllCaps(false);
+        btnSendBackFromReceiver.setVisibility(android.view.View.GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (int) (50 * getResources().getDisplayMetrics().density));
+        lp.topMargin = (int) (14 * getResources().getDisplayMetrics().density);
+        btnSendBackFromReceiver.setLayoutParams(lp);
+        rootLayout.addView(btnSendBackFromReceiver);
 
-        if (NetworkHelper.isConnectedToExternalWifi(this)) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Wi-Fi Already Connected")
-                    .setMessage("Your phone is connected to another Wi-Fi. Turn OFF Wi-Fi so Drop High Speed can create a Direct High-Speed Hotspot for the 3rd device?")
-                    .setPositiveButton("Disconnect Wi-Fi", (d, w) -> {
-                        startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
-                    })
-                    .setNegativeButton("Keep LAN", (d, w) -> initHotspotAndQr())
-                    .show();
-        } else {
-            initHotspotAndQr();
-        }
+        btnSendBackFromReceiver.setOnClickListener(v -> {
+            if (connectedPeerIp == null) {
+                Toast.makeText(this, "Wait for Sender phone to connect first!", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            pickFilesToSendBack.launch(new String[]{"*/*"});
+        });
 
-        TransferEngine.startUdpBeacon(this, beaconRunning);
+        startReceiverServerWithHandshake();
 
-        serverSocket = TransferEngine.startReceiverServer(new TransferEngine.TransferCallback() {
+        p2pHelper = new WifiDirectHelper(this, new WifiDirectHelper.P2pEvents() {
+            @Override
+            public void onPeersUpdated(List<WifiP2pDevice> peers) {}
+
+            @Override
+            public void onGroupCredentialsReady(String ssid, String passphrase, String ownerIp) {
+                runOnUiThread(() -> {
+                    String qrPayload = "DROPHS_P2P://" + ownerIp + "|" + ssid + "|" + passphrase;
+                    tvRecvDeviceInfo.setText("📡 Wi-Fi Direct Ready: " + NetworkHelper.getDeviceName() + "\nVisible on Sender Radar OR Scan QR below");
+                    generateQr(qrPayload);
+                });
+            }
+
+            @Override
+            public void onConnected(boolean isGroupOwner, String groupOwnerIp) {
+                runOnUiThread(() -> {
+                    tvRecvStatus.setText("🔗 Wi-Fi Direct Connected!");
+                    btnSendBackFromReceiver.setVisibility(android.view.View.VISIBLE);
+                });
+            }
+
+            @Override
+            public void onDisconnected() {
+                runOnUiThread(() -> {
+                    connectedPeerIp = null;
+                    tvRecvStatus.setText("Waiting for Sender...");
+                    btnSendBackFromReceiver.setVisibility(android.view.View.GONE);
+                });
+            }
+        });
+
+        p2pHelper.register();
+        p2pHelper.createReceiverGroup();
+
+        // Continuous discovery loop so Sender always sees this Receiver
+        Handler handler = new Handler(Looper.getMainLooper());
+        Runnable discoverLoop = new Runnable() {
+            @Override
+            public void run() {
+                if (!keepRunning) return;
+                p2pHelper.startDiscovery();
+                handler.postDelayed(this, 6000);
+            }
+        };
+        handler.post(discoverLoop);
+
+        // Fallback QR immediately
+        generateQr("DROPHS_P2P://192.168.49.1||");
+    }
+
+    private void generateQr(String content) {
+        try {
+            BarcodeEncoder encoder = new BarcodeEncoder();
+            Bitmap bitmap = encoder.encodeBitmap(content, BarcodeFormat.QR_CODE, 480, 480);
+            ivQrCode.setImageBitmap(bitmap);
+        } catch (Exception ignored) {}
+    }
+
+    private void startReceiverServerWithHandshake() {
+        new Thread(() -> {
+            try {
+                serverSocket = new ServerSocket();
+                serverSocket.setReuseAddress(true);
+                serverSocket.bind(new InetSocketAddress(TransferEngine.TCP_PORT));
+                while (keepRunning) {
+                    Socket client = serverSocket.accept();
+                    String clientIp = client.getInetAddress().getHostAddress();
+                    connectedPeerIp = clientIp;
+                    runOnUiThread(() -> {
+                        tvRecvStatus.setText("🔗 Two-Way Connected!");
+                        btnSendBackFromReceiver.setVisibility(android.view.View.VISIBLE);
+                    });
+
+                    DataInputStream dis = new DataInputStream(client.getInputStream());
+                    DataOutputStream dos = new DataOutputStream(client.getOutputStream());
+                    int count = dis.readInt();
+                    if (count == 0) {
+                        connectedPeerName = dis.readUTF();
+                        dos.writeBoolean(true);
+                        dos.flush();
+                        client.close();
+                        runOnUiThread(() -> tvRecvStatus.setText("🔗 Connected with: " + connectedPeerName));
+                    } else {
+                        client.close();
+                    }
+                }
+            } catch (Exception ignored) {}
+        }).start();
+
+        // Also run standard file receiver on port 8889 for uninterrupted Two-Way transfers
+        TransferEngine.startReceiverServer(new TransferEngine.TransferCallback() {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                 runOnUiThread(() -> {
-                    tvReceiveStatus.setText("Receiving [" + fileIndex + "/" + totalFiles + "]: " + fileName);
-                    progressReceive.setProgress(percent);
-                    tvReceiveSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
+                    tvRecvFile.setText("⬇ Receiving [" + fileIndex + "/" + totalFiles + "]: " + fileName);
+                    progressRecv.setProgress(percent);
+                    tvRecvSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
                 });
             }
 
             @Override
             public void onComplete(int totalFiles, String savePath) {
                 runOnUiThread(() -> {
-                    progressReceive.setProgress(100);
-                    tvReceiveStatus.setText("✅ Received " + totalFiles + " file(s)!");
-                    tvReceiveSpeed.setText("Saved in: Download/DropHighSpeed");
-                    Toast.makeText(ReceiveActivity.this, "All files received!", Toast.LENGTH_LONG).show();
+                    if (totalFiles <= 0) return;
+                    progressRecv.setProgress(100);
+                    tvRecvFile.setText("✅ Received " + totalFiles + " file(s)!");
+                    tvRecvSpeed.setText("Saved in: Download/DropHighSpeed");
+                    Toast.makeText(ReceiveActivity.this, "Received " + totalFiles + " file(s)!", Toast.LENGTH_LONG).show();
                 });
             }
 
             @Override
-            public void onError(String message) {
-                runOnUiThread(() -> tvReceiveStatus.setText("⚠️ " + message));
-            }
+            public void onError(String message) {}
         });
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (ivQrCode.getDrawable() == null) {
-            initHotspotAndQr();
+    private void showSelectedQueueDialogAndSend() {
+        List<Uri> list = new ArrayList<>(SelectionStore.getSelectedUris());
+        if (list.isEmpty() || connectedPeerIp == null) return;
+
+        String[] names = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            names[i] = (i + 1) + ". " + FileUtils.getFileName(this, list.get(i)) +
+                    " (" + FileUtils.formatSize(FileUtils.getFileSize(this, list.get(i))) + ")";
         }
-    }
 
-    private void ensureNearbyPermissions() {
-        List<String> perms = new ArrayList<>();
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            perms.add(Manifest.permission.ACCESS_FINE_LOCATION);
-        }
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, "android.permission.NEARBY_WIFI_DEVICES") != PackageManager.PERMISSION_GRANTED) {
-            perms.add("android.permission.NEARBY_WIFI_DEVICES");
-        }
-        if (!perms.isEmpty()) {
-            ActivityCompat.requestPermissions(this, perms.toArray(new String[0]), 301);
-        }
-    }
+        new AlertDialog.Builder(this)
+                .setTitle("Selected Files (" + list.size() + ") — Tap item to remove")
+                .setItems(names, (dialog, which) -> {
+                    SelectionStore.toggle(list.get(which));
+                    showSelectedQueueDialogAndSend();
+                })
+                .setPositiveButton("➤ SEND NOW (" + list.size() + ")", (d, w) -> {
+                    TransferEngine.sendFiles(this, connectedPeerIp, SelectionStore.getSelectedUris(), new TransferEngine.TransferCallback() {
+                        @Override
+                        public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
+                            runOnUiThread(() -> {
+                                tvRecvFile.setText("⬆ Sending [" + fileIndex + "/" + totalFiles + "]: " + fileName);
+                                progressRecv.setProgress(percent);
+                                tvRecvSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
+                            });
+                        }
 
-    private void initHotspotAndQr() {
-        final String fallbackIp = AutoHotspotManager.detectHotspotIp();
-        final String band = NetworkHelper.getWifiBandInfo(this);
-        tvReceiveBand.setText("Starting Direct Hotspot...");
-        tvReceiveIp.setText("Visible on Radar • Or Scan QR");
-        generateQr("DROPHS://" + fallbackIp + ":8888");
+                        @Override
+                        public void onComplete(int totalFiles, String savePath) {
+                            runOnUiThread(() -> {
+                                progressRecv.setProgress(100);
+                                tvRecvFile.setText("✅ Sent " + totalFiles + " file(s) back!");
+                                SelectionStore.clear();
+                            });
+                        }
 
-        AutoHotspotManager.startLocalHotspot(this, new AutoHotspotManager.HotspotCallback() {
-            @Override
-            public void onHotspotStarted(String ssid, String password, String ipAddress) {
-                tvReceiveBand.setText("⚡ Direct Wi-Fi Active: " + ssid);
-                tvReceiveIp.setText("Auto-Connect QR Ready • Scan from Sender");
-                generateQr("DROPHS://" + ipAddress + ":8888|" + ssid + "|" + password);
-            }
-
-            @Override
-            public void onHotspotFailed(String reason) {
-                String ip = AutoHotspotManager.detectHotspotIp();
-                tvReceiveBand.setText(band);
-                tvReceiveIp.setText("Visible on Radar • Or Scan QR");
-                generateQr("DROPHS://" + ip + ":8888");
-            }
-        });
-    }
-
-    private void generateQr(String content) {
-        try {
-            BarcodeEncoder encoder = new BarcodeEncoder();
-            Bitmap bitmap = encoder.encodeBitmap(content, BarcodeFormat.QR_CODE, 520, 520);
-            ivQrCode.setImageBitmap(bitmap);
-        } catch (Exception ignored) {}
+                        @Override
+                        public void onError(String message) {
+                            runOnUiThread(() -> Toast.makeText(ReceiveActivity.this, message, Toast.LENGTH_LONG).show());
+                        }
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        beaconRunning[0] = false;
-        AutoHotspotManager.stopLocalHotspot();
+        keepRunning = false;
+        if (p2pHelper != null) p2pHelper.cleanup(true);
         try {
             if (serverSocket != null && !serverSocket.isClosed()) serverSocket.close();
         } catch (Exception ignored) {}
