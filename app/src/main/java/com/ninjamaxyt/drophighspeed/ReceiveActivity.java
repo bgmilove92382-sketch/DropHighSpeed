@@ -11,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -48,7 +49,9 @@ public class ReceiveActivity extends AppCompatActivity {
             registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), uris -> {
                 if (uris != null && !uris.isEmpty()) {
                     SelectionStore.clear();
-                    for (Uri u : uris) SelectionStore.toggle(u);
+                    for (Uri u : uris) {
+                        SelectionStore.toggle(u);
+                    }
                     showSelectedQueueDialogAndSend();
                 }
             });
@@ -58,14 +61,13 @@ public class ReceiveActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_receive);
 
-        tvRecvStatus = findViewById(R.id.tvRecvStatus);
-        tvRecvDeviceInfo = findViewById(R.id.tvRecvDeviceInfo);
-        tvRecvFile = findViewById(R.id.tvRecvFile);
-        tvRecvSpeed = findViewById(R.id.tvRecvSpeed);
+        tvRecvStatus = findViewById(R.id.tvReceiveStatus);
+        tvRecvDeviceInfo = findViewById(R.id.tvReceiveBand);
+        tvRecvFile = findViewById(R.id.tvReceiveBand);
+        tvRecvSpeed = findViewById(R.id.tvReceiveSpeed);
         ivQrCode = findViewById(R.id.ivQrCode);
-        progressRecv = findViewById(R.id.progressRecv);
+        progressRecv = findViewById(R.id.receiveProgressBox);
 
-        LinearLayout rootLayout = (LinearLayout) ivQrCode.getParent();
         btnSendBackFromReceiver = new Button(this);
         btnSendBackFromReceiver.setText("➤ SEND FILES TO CONNECTED PHONE");
         btnSendBackFromReceiver.setBackgroundResource(R.drawable.bg_btn_blue);
@@ -77,7 +79,9 @@ public class ReceiveActivity extends AppCompatActivity {
                 (int) (50 * getResources().getDisplayMetrics().density));
         lp.topMargin = (int) (14 * getResources().getDisplayMetrics().density);
         btnSendBackFromReceiver.setLayoutParams(lp);
-        rootLayout.addView(btnSendBackFromReceiver);
+        if (ivQrCode != null && ivQrCode.getParent() instanceof ViewGroup) {
+            ((ViewGroup) ivQrCode.getParent()).addView(btnSendBackFromReceiver);
+        }
 
         btnSendBackFromReceiver.setOnClickListener(v -> {
             if (connectedPeerIp == null) {
@@ -97,7 +101,9 @@ public class ReceiveActivity extends AppCompatActivity {
             public void onGroupCredentialsReady(String ssid, String passphrase, String ownerIp) {
                 runOnUiThread(() -> {
                     String qrPayload = "DROPHS_P2P://" + ownerIp + "|" + ssid + "|" + passphrase;
-                    tvRecvDeviceInfo.setText("📡 Wi-Fi Direct Ready: " + NetworkHelper.getDeviceName() + "\nVisible on Sender Radar OR Scan QR below");
+                    if (tvRecvDeviceInfo != null) {
+                        tvRecvDeviceInfo.setText("📡 Wi-Fi Direct Ready: " + NetworkHelper.getDeviceName() + "\nVisible on Sender Radar OR Scan QR below");
+                    }
                     generateQr(qrPayload);
                 });
             }
@@ -105,7 +111,7 @@ public class ReceiveActivity extends AppCompatActivity {
             @Override
             public void onConnected(boolean isGroupOwner, String groupOwnerIp) {
                 runOnUiThread(() -> {
-                    tvRecvStatus.setText("🔗 Wi-Fi Direct Connected!");
+                    if (tvRecvStatus != null) tvRecvStatus.setText("🔗 Wi-Fi Direct Connected!");
                     btnSendBackFromReceiver.setVisibility(View.VISIBLE);
                 });
             }
@@ -114,7 +120,7 @@ public class ReceiveActivity extends AppCompatActivity {
             public void onDisconnected() {
                 runOnUiThread(() -> {
                     connectedPeerIp = null;
-                    tvRecvStatus.setText("Waiting for Sender...");
+                    if (tvRecvStatus != null) tvRecvStatus.setText("Waiting for Sender...");
                     btnSendBackFromReceiver.setVisibility(View.GONE);
                 });
             }
@@ -138,6 +144,7 @@ public class ReceiveActivity extends AppCompatActivity {
     }
 
     private void generateQr(String content) {
+        if (ivQrCode == null) return;
         try {
             BarcodeEncoder encoder = new BarcodeEncoder();
             Bitmap bitmap = encoder.encodeBitmap(content, BarcodeFormat.QR_CODE, 480, 480);
@@ -156,7 +163,7 @@ public class ReceiveActivity extends AppCompatActivity {
                     String clientIp = client.getInetAddress().getHostAddress();
                     connectedPeerIp = clientIp;
                     runOnUiThread(() -> {
-                        tvRecvStatus.setText("🔗 Two-Way Connected!");
+                        if (tvRecvStatus != null) tvRecvStatus.setText("🔗 Two-Way Connected!");
                         btnSendBackFromReceiver.setVisibility(View.VISIBLE);
                     });
 
@@ -168,7 +175,9 @@ public class ReceiveActivity extends AppCompatActivity {
                         dos.writeBoolean(true);
                         dos.flush();
                         client.close();
-                        runOnUiThread(() -> tvRecvStatus.setText("🔗 Connected with: " + connectedPeerName));
+                        runOnUiThread(() -> {
+                            if (tvRecvStatus != null) tvRecvStatus.setText("🔗 Connected with: " + connectedPeerName);
+                        });
                     } else {
                         client.close();
                     }
@@ -180,9 +189,9 @@ public class ReceiveActivity extends AppCompatActivity {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                 runOnUiThread(() -> {
-                    tvRecvFile.setText("⬇ Receiving [" + fileIndex + "/" + totalFiles + "]: " + fileName);
-                    progressRecv.setProgress(percent);
-                    tvRecvSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
+                    if (tvRecvFile != null) tvRecvFile.setText("⬇ Receiving [" + fileIndex + "/" + totalFiles + "]: " + fileName);
+                    if (progressRecv != null) progressRecv.setProgress(percent);
+                    if (tvRecvSpeed != null) tvRecvSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
                 });
             }
 
@@ -190,9 +199,9 @@ public class ReceiveActivity extends AppCompatActivity {
             public void onComplete(int totalFiles, String savePath) {
                 runOnUiThread(() -> {
                     if (totalFiles <= 0) return;
-                    progressRecv.setProgress(100);
-                    tvRecvFile.setText("✅ Received " + totalFiles + " file(s)!");
-                    tvRecvSpeed.setText("Saved in: Download/DropHighSpeed");
+                    if (progressRecv != null) progressRecv.setProgress(100);
+                    if (tvRecvFile != null) tvRecvFile.setText("✅ Received " + totalFiles + " file(s)!");
+                    if (tvRecvSpeed != null) tvRecvSpeed.setText("Saved in: Download/DropHighSpeed");
                     Toast.makeText(ReceiveActivity.this, "Received " + totalFiles + " file(s)!", Toast.LENGTH_LONG).show();
                 });
             }
@@ -215,7 +224,7 @@ public class ReceiveActivity extends AppCompatActivity {
         new AlertDialog.Builder(this)
                 .setTitle("Selected Files (" + list.size() + ") — Tap item to remove")
                 .setItems(names, (dialog, which) -> {
-                    SelectionStore.toggle(list.get(which));
+                    SelectionStore.remove(list.get(which));
                     showSelectedQueueDialogAndSend();
                 })
                 .setPositiveButton("➤ SEND NOW (" + list.size() + ")", (d, w) -> {
@@ -223,17 +232,17 @@ public class ReceiveActivity extends AppCompatActivity {
                         @Override
                         public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
                             runOnUiThread(() -> {
-                                tvRecvFile.setText("⬆ Sending [" + fileIndex + "/" + totalFiles + "]: " + fileName);
-                                progressRecv.setProgress(percent);
-                                tvRecvSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
+                                if (tvRecvFile != null) tvRecvFile.setText("⬆ Sending [" + fileIndex + "/" + totalFiles + "]: " + fileName);
+                                if (progressRecv != null) progressRecv.setProgress(percent);
+                                if (tvRecvSpeed != null) tvRecvSpeed.setText(String.format(Locale.US, "%.2f MB/s • %d%%", speedMBps, percent));
                             });
                         }
 
                         @Override
                         public void onComplete(int totalFiles, String savePath) {
                             runOnUiThread(() -> {
-                                progressRecv.setProgress(100);
-                                tvRecvFile.setText("✅ Sent " + totalFiles + " file(s) back!");
+                                if (progressRecv != null) progressRecv.setProgress(100);
+                                if (tvRecvFile != null) tvRecvFile.setText("✅ Sent " + totalFiles + " file(s) back!");
                                 SelectionStore.clear();
                             });
                         }

@@ -242,7 +242,7 @@ public class SendActivity extends AppCompatActivity {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("Selected Queue (" + list.size() + ") — Tap to remove")
                 .setItems(labels, (dialog, which) -> {
-                    SelectionStore.toggle(list.get(which));
+                    SelectionStore.remove(list.get(which));
                     updateQueueSummary();
                     showSelectedQueueDialog();
                 })
