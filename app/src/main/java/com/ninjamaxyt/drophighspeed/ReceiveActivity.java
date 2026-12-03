@@ -1,13 +1,16 @@
 package com.ninjamaxyt.drophighspeed;
 
 import android.app.AlertDialog;
-import android.content.Intent;
+import android.content.Context;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.wifi.p2p.WifiP2pDevice;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -62,14 +65,13 @@ public class ReceiveActivity extends AppCompatActivity {
         ivQrCode = findViewById(R.id.ivQrCode);
         progressRecv = findViewById(R.id.progressRecv);
 
-        // Add "Send Files Back (Two-Way)" button dynamically below status
         LinearLayout rootLayout = (LinearLayout) ivQrCode.getParent();
         btnSendBackFromReceiver = new Button(this);
         btnSendBackFromReceiver.setText("➤ SEND FILES TO CONNECTED PHONE");
         btnSendBackFromReceiver.setBackgroundResource(R.drawable.bg_btn_blue);
         btnSendBackFromReceiver.setTextColor(0xFFFFFFFF);
         btnSendBackFromReceiver.setAllCaps(false);
-        btnSendBackFromReceiver.setVisibility(android.view.View.GONE);
+        btnSendBackFromReceiver.setVisibility(View.GONE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 (int) (50 * getResources().getDisplayMetrics().density));
@@ -104,7 +106,7 @@ public class ReceiveActivity extends AppCompatActivity {
             public void onConnected(boolean isGroupOwner, String groupOwnerIp) {
                 runOnUiThread(() -> {
                     tvRecvStatus.setText("🔗 Wi-Fi Direct Connected!");
-                    btnSendBackFromReceiver.setVisibility(android.view.View.VISIBLE);
+                    btnSendBackFromReceiver.setVisibility(View.VISIBLE);
                 });
             }
 
@@ -113,7 +115,7 @@ public class ReceiveActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     connectedPeerIp = null;
                     tvRecvStatus.setText("Waiting for Sender...");
-                    btnSendBackFromReceiver.setVisibility(android.view.View.GONE);
+                    btnSendBackFromReceiver.setVisibility(View.GONE);
                 });
             }
         });
@@ -121,7 +123,6 @@ public class ReceiveActivity extends AppCompatActivity {
         p2pHelper.register();
         p2pHelper.createReceiverGroup();
 
-        // Continuous discovery loop so Sender always sees this Receiver
         Handler handler = new Handler(Looper.getMainLooper());
         Runnable discoverLoop = new Runnable() {
             @Override
@@ -133,7 +134,6 @@ public class ReceiveActivity extends AppCompatActivity {
         };
         handler.post(discoverLoop);
 
-        // Fallback QR immediately
         generateQr("DROPHS_P2P://192.168.49.1||");
     }
 
@@ -157,7 +157,7 @@ public class ReceiveActivity extends AppCompatActivity {
                     connectedPeerIp = clientIp;
                     runOnUiThread(() -> {
                         tvRecvStatus.setText("🔗 Two-Way Connected!");
-                        btnSendBackFromReceiver.setVisibility(android.view.View.VISIBLE);
+                        btnSendBackFromReceiver.setVisibility(View.VISIBLE);
                     });
 
                     DataInputStream dis = new DataInputStream(client.getInputStream());
@@ -176,7 +176,6 @@ public class ReceiveActivity extends AppCompatActivity {
             } catch (Exception ignored) {}
         }).start();
 
-        // Also run standard file receiver on port 8889 for uninterrupted Two-Way transfers
         TransferEngine.startReceiverServer(new TransferEngine.TransferCallback() {
             @Override
             public void onProgress(String fileName, int fileIndex, int totalFiles, int percent, double speedMBps) {
@@ -209,8 +208,8 @@ public class ReceiveActivity extends AppCompatActivity {
 
         String[] names = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
-            names[i] = (i + 1) + ". " + FileUtils.getFileName(this, list.get(i)) +
-                    " (" + FileUtils.formatSize(FileUtils.getFileSize(this, list.get(i))) + ")";
+            Uri u = list.get(i);
+            names[i] = (i + 1) + ". " + queryName(this, u) + " (" + readableSize(querySize(this, u)) + ")";
         }
 
         new AlertDialog.Builder(this)
@@ -247,6 +246,36 @@ public class ReceiveActivity extends AppCompatActivity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private static String queryName(Context ctx, Uri uri) {
+        try (Cursor c = ctx.getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return c.getString(idx);
+            }
+        } catch (Exception ignored) {}
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "file";
+    }
+
+    private static long querySize(Context ctx, Uri uri) {
+        try (Cursor c = ctx.getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0) return c.getLong(idx);
+            }
+        } catch (Exception ignored) {}
+        return 0L;
+    }
+
+    private static String readableSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb);
+        double mb = kb / 1024.0;
+        if (mb < 1024) return String.format(Locale.US, "%.2f MB", mb);
+        return String.format(Locale.US, "%.2f GB", mb / 1024.0);
     }
 
     @Override

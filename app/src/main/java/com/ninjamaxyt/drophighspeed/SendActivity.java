@@ -1,12 +1,15 @@
 package com.ninjamaxyt.drophighspeed;
 
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
 import android.net.wifi.p2p.WifiP2pDevice;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -100,7 +103,6 @@ public class SendActivity extends AppCompatActivity {
         Button btnSendMore = findViewById(R.id.btnSendMore);
         Button btnDisconnectSession = findViewById(R.id.btnDisconnectSession);
 
-        // Add "📋 View / Manage Selected Files (X)" button so user can inspect & edit selected queue like Xender
         btnViewQueue = new Button(this);
         btnViewQueue.setBackgroundResource(R.drawable.bg_btn_cyan);
         btnViewQueue.setTextColor(0xFF00E5FF);
@@ -187,7 +189,6 @@ public class SendActivity extends AppCompatActivity {
 
         p2pHelper.register();
 
-        // Keep scanning every 5 seconds like Bluetooth discovery
         Handler h = new Handler(Looper.getMainLooper());
         Runnable scanLoop = new Runnable() {
             @Override
@@ -219,10 +220,10 @@ public class SendActivity extends AppCompatActivity {
     private void updateQueueSummary() {
         List<Uri> uris = SelectionStore.getSelectedUris();
         long totalBytes = 0;
-        for (Uri u : uris) totalBytes += FileUtils.getFileSize(this, u);
+        for (Uri u : uris) totalBytes += querySize(this, u);
         tvSelectedCount.setText(uris.isEmpty()
                 ? "Connect first, then select files anytime"
-                : uris.size() + " file(s) • " + FileUtils.formatSize(totalBytes));
+                : uris.size() + " file(s) • " + readableSize(totalBytes));
         btnViewQueue.setText("📋 View / Edit Selected Files (" + uris.size() + ")");
     }
 
@@ -235,7 +236,7 @@ public class SendActivity extends AppCompatActivity {
         String[] labels = new String[list.size()];
         for (int i = 0; i < list.size(); i++) {
             Uri u = list.get(i);
-            labels[i] = (i + 1) + ". " + FileUtils.getFileName(this, u) + " (" + FileUtils.formatSize(FileUtils.getFileSize(this, u)) + ")";
+            labels[i] = (i + 1) + ". " + queryName(this, u) + " (" + readableSize(querySize(this, u)) + ")";
         }
 
         AlertDialog.Builder b = new AlertDialog.Builder(this)
@@ -262,7 +263,6 @@ public class SendActivity extends AppCompatActivity {
         tvConnectedAvatar.setText(getInitials(deviceLabel));
         tvConnectedDevice.setText("🔗 Connected: " + deviceLabel);
 
-        // Send Two-Way handshake so Receiver also gets our IP & Name
         new Thread(() -> {
             try (Socket s = new Socket()) {
                 s.connect(new InetSocketAddress(ip, TransferEngine.TCP_PORT), 4000);
@@ -358,6 +358,36 @@ public class SendActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    private static String queryName(Context ctx, Uri uri) {
+        try (Cursor c = ctx.getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) return c.getString(idx);
+            }
+        } catch (Exception ignored) {}
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "file";
+    }
+
+    private static long querySize(Context ctx, Uri uri) {
+        try (Cursor c = ctx.getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0) return c.getLong(idx);
+            }
+        } catch (Exception ignored) {}
+        return 0L;
+    }
+
+    private static String readableSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb);
+        double mb = kb / 1024.0;
+        if (mb < 1024) return String.format(Locale.US, "%.2f MB", mb);
+        return String.format(Locale.US, "%.2f GB", mb / 1024.0);
     }
 
     @Override
